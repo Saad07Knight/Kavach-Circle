@@ -72,7 +72,7 @@ class DuressPinTest {
     }
 
     @Test fun eachAlertSmsMapsToTheRightGuardianScreen() {
-        fun type(t: String) = AlertType.of(SmsText.build("Ravi", "9876543210", t, 34, "PhonePe", "4821"))
+        fun type(t: String) = AlertType.of(SmsText.build("Ravi", "9876543210", t, 34, "PhonePe", "482193"))
         assertEquals("ALERT", type("ALERT"))
         assertEquals("ALERT", type("REMOTE"))
         assertEquals("ALERT", type("SHARE"))

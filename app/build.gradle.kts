@@ -15,6 +15,10 @@ android {
         versionName = "1.0-hackrush"
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     // Release signing comes from environment variables so no key or password lives in the repo.
     // CI sets these from GitHub Actions secrets; see "Release signing" in README.md.
     val releaseStoreFile = System.getenv("SIGNING_STORE_FILE")
@@ -30,7 +34,12 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            // Demo mode (1-minute calls, 1-minute guardian wait) exists only in test builds.
+            buildConfigField("boolean", "DEMO_ALLOWED", "true")
+        }
         getByName("release") {
+            buildConfigField("boolean", "DEMO_ALLOWED", "false")
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Without SIGNING_STORE_FILE the release APK is left unsigned (and is not installable).
