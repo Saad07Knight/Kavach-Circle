@@ -99,7 +99,7 @@ Never commit the `.keystore` file; `.gitignore` blocks it. To build a signed rel
    - **Phone**: call the family in one tap
    - **Tamper alarm** (device admin): guardians are warned before the app can be uninstalled
    - **Battery**: keep the app running in the background
-3. Tap **Add a guardian**, then enter their name and number. They get a welcome SMS.
+3. Tap **Add a guardian**, then enter their name and number. They get an invite SMS and must reply **JOIN** with the 6-digit code in it. They start getting alerts 24 hours after being added (1 minute in demo mode). The SMS contains no link: S.P.D never sends links.
 4. Tap **Set PINs**: choose a normal PIN and a different **duress PIN**.
 5. Tap **Turn on protection**, then **Send a test SMS to my guardians**.
 
@@ -115,21 +115,38 @@ Install the same APK, choose **I'm a guardian**, and enter the protected person'
 
 ## 4. Demo script for the judges (about 3 minutes)
 
-**Demo mode is on by default** on a fresh install, so the app is ready for this demo straight away. You can see and change it from the **Demo mode** tile on the home screen, or in Settings. With demo mode on:
+**Demo mode is on by default** in the test (debug) build, and does not exist in a release build. You can see and change it from the **Demo mode** tile on the home screen, or in Settings. With demo mode on:
 
 - the pause screen appears after a **1-minute** call instead of 30 minutes,
-- "continue without approval" unlocks after **30 seconds** instead of 2 minutes,
-- every guardian you add is active at once, with no 24-hour wait.
+- "continue without approval" unlocks after **30 seconds** instead of 2 minutes (but stays locked once all three signals fire),
+- a new guardian waits **1 minute** instead of 24 hours, after replying `JOIN` and their code.
+
+0. Before the demo, add the guardian, have them reply `JOIN` and their code, and wait 1 minute.
 
 1. From a third phone, video-call the protected phone on WhatsApp. Play the "CBI officer".
 2. After 1 minute, the caller says "open Google Pay". When the protected phone opens Google Pay, **S.P.D's pause screen covers it**.
-3. Tap **Ask my family to approve this payment**. The guardian gets an SMS with a code. They reply **NO** (or tap Block in the guardian app). The pause screen comes to the front on the protected phone with *"Rahul replied NO. Do not pay."*
-4. Send the protected phone an SMS such as `Your OTP is 482913 for UPI transfer`. Now all three signals are met, so the guardian gets a **S.P.D ALERT** SMS. With the guardian app, it also opens full screen and calls the protected phone.
+3. Tap **Ask my family to approve this payment**. The guardian gets an SMS with their own 6-digit code. They reply **NO** and the code, for example `NO 482193` (or tap Block in the guardian app). A reply without the code is refused. The pause screen comes to the front on the protected phone with *"Rahul replied NO. Do not pay."*
+4. Send the protected phone an SMS such as `Your OTP is 482913 for UPI transfer`. Now all three signals are met, so the guardian gets a **S.P.D ALERT** SMS, and "Continue without approval" on the pause screen stays locked until a guardian replies YES. With the guardian app, it also opens full screen and calls the protected phone.
 5. **Duress PIN:** tap **Turn off protection** and enter the duress PIN. The phone looks switched off, but the guardian gets an **URGENT** SMS.
 6. **Screen share:** start a screen share to the caller. S.P.D's screens show as black to the caller.
 7. **Tamper alarm:** go to Settings › Security › Device admin apps and untick S.P.D. The guardian gets an SMS straight away.
 
-Turn **Demo mode** off for real use. Then the call threshold is 30 minutes, the pause before "continue without approval" is 2 minutes, and any guardian added after the first becomes active only after 24 hours, with the existing guardians told by SMS.
+Turn **Demo mode** off for real use. Then the call threshold is 30 minutes, the pause before "continue without approval" is 2 minutes, and every new guardian becomes active only after 24 hours, with the existing guardians told by SMS.
+
+### Security rules (Wave 1)
+
+- **Guardians opt in.** A new guardian gets alerts only after replying `JOIN <code>`, and can reply `STOP` at any time.
+- **24-hour wait for every new guardian,** the first one included, measured on a clock that changing the phone's date and time does not move (`MonoClock` in `Rules.kt`).
+- **A different 6-digit code for each guardian** on every request. YES or NO counts only from that guardian's number with that guardian's code.
+- **Removing a guardian or resetting the app needs a guardian's YES** by SMS. The PIN alone is enough only when no guardian is active yet.
+- **No "continue anyway" after all three signals.** Only a guardian's YES unlocks the payment.
+- **Pause screen is protected against fake overlays:** other apps' floating windows are hidden (Android 12+), taps through a covering window are dropped, and "Continue" ignores clicks that no finger made, which blocks malware with accessibility access. On Android 14+ the button is marked accessibility-sensitive, so only real assistive tools like TalkBack can use it.
+- **SMS limits and retry:** at most 6 SMS to one number in 10 minutes and 60 a day, no duplicate within a minute, and two retries when the network reports a failure.
+- **No links in any SMS,** so a copied S.P.D message is useless as a phishing template.
+- **Wrong-PIN lockout** grows with each failure (30 s, 5 min, 30 min), covers every PIN prompt, and survives the app being killed.
+- **Demo mode exists only in test builds.**
+
+Unit tests for these rules are in `app/src/test/java/com/kavachcircle/app/SecurityRulesTest.kt`.
 
 ---
 
@@ -156,6 +173,6 @@ Code map (`app/src/main/java/com/kavachcircle/app/`):
 - **The pause screen is a full screen of its own, not a floating overlay.** Many UPI apps hide floating overlays to block overlay attacks, but they can't stop another app's screen from opening on top.
 - **The app can't stop a payment inside Google Pay.** It pauses the person, pulls the family in and asks for approval. A hard bank-side hold needs a bank API (Phase 2 of the roadmap).
 - **Alerts cost one SMS each** on the protected person's plan.
-- **Alerts are plain SMS so any phone can read them.** Approvals are accepted only from a saved guardian's number, only while a request is waiting (up to 30 minutes), and a reply carrying an old request's code is rejected.
+- **Alerts are plain SMS so any phone can read them.** Approvals are accepted only from an active guardian's number, only with that guardian's 6-digit code for the request, and only while it is waiting (up to 30 minutes). SMS sender numbers can be spoofed, which the per-guardian code guards against; signed approvals from the guardian's phone are planned for Wave 2.
 - **It runs on Android 8 and above. iPhone doesn't allow these signals.**
 - **Release builds are signed with a private key kept in GitHub Actions secrets**, not in the repo. See [Release signing](#release-signing).
