@@ -311,7 +311,8 @@ class AppFlowTest {
         waitOut(((Prefs.thresholdMinutes(c) + 1) * 60_000).toLong())
 
         val usm = c.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
-        shadowOf(usm).addEvent("com.phonepe.app", System.currentTimeMillis(), UsageEvents.Event.MOVE_TO_FOREGROUND)
+        // A second in the past: queryEvents() leaves out events stamped at exactly its end time.
+        shadowOf(usm).addEvent("com.phonepe.app", System.currentTimeMillis() - 1_000, UsageEvents.Event.MOVE_TO_FOREGROUND)
         Engine.tick(c)
         assertTrue(Engine.paymentDuringCall)
 
