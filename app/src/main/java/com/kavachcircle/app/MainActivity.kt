@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.PowerManager
 import android.os.Process
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.Gravity
 import android.view.View
@@ -49,8 +50,6 @@ class MainActivity : AppCompatActivity() {
         private const val LOCK_AFTER_MS = 5 * 60 * 1000L
         private var unlocked = false
         private var lastActive = 0L
-        private var fails = 0
-        private var lockedUntil = 0L
         private val AUTH_PAGES = setOf("welcome", "signup", "signup2", "login")
     }
 
@@ -96,6 +95,8 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        // PINs are typed here: drop taps that arrive through another app's window drawn on top.
+        window.decorView.filterTouchesWhenObscured = true
         root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 26), Ui.dp(this@MainActivity, 18), Ui.dp(this@MainActivity, 40))
@@ -116,7 +117,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        val now = System.currentTimeMillis()
+        val now = SystemClock.elapsedRealtime()
         if (!accountReady()) {
             if (page !in AUTH_PAGES || page == "login") {
                 val half = Prefs.role(this).isNotEmpty() && Prefs.name(this).isNotEmpty() && Prefs.phone(this).length == 10
@@ -136,7 +137,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
-        lastActive = System.currentTimeMillis()
+        lastActive = SystemClock.elapsedRealtime()
         handler.removeCallbacks(liveLoop)
     }
 
@@ -347,7 +348,7 @@ class MainActivity : AppCompatActivity() {
                 else -> {
                     if (victim) Prefs.setPins(this, x, y) else Prefs.setPin(this, x)
                     unlocked = true
-                    lastActive = System.currentTimeMillis()
+                    lastActive = SystemClock.elapsedRealtime()
                     nav("home")
                 }
             }
@@ -417,9 +418,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun onKey(k: String, dotRow: View) {
-        val now = System.currentTimeMillis()
-        if (now < lockedUntil) {
-            loginMsg?.text = "Too many wrong tries. Wait ${(lockedUntil - now) / 1000 + 1} seconds."
+        val lockLeft = Prefs.pinLockLeftMs(this)
+        if (lockLeft > 0) {
+            loginMsg?.text = "Too many wrong tries. Wait ${lockLeft / 1000 + 1} seconds."
             Ui.shake(dotRow)
             return
         }
@@ -434,7 +435,7 @@ class MainActivity : AppCompatActivity() {
         if (pin.length < 4) return
         val entered = pin
         handler.postDelayed({
-            when (Prefs.checkPin(this, entered)) {
+            when (Prefs.tryPin(this, entered)) {
                 1 -> openApp()
                 2 -> {
                     // Duress PIN at the lock screen: open as normal, look switched off, alert the family.
@@ -444,14 +445,10 @@ class MainActivity : AppCompatActivity() {
                     openApp()
                 }
                 else -> {
-                    fails++
-                    if (fails >= 5) {
-                        lockedUntil = System.currentTimeMillis() + 30_000
-                        fails = 0
-                    }
                     pin = ""
                     refreshDots()
-                    loginMsg?.text = "Wrong PIN. Try again."
+                    val left = Prefs.pinLockLeftMs(this)
+                    loginMsg?.text = if (left > 0) "Too many wrong tries. Wait ${left / 1000 + 1} seconds." else "Wrong PIN. Try again."
                     loginMsg?.setTextColor(Ui.RED)
                     Ui.shake(dotRow)
                 }
@@ -460,10 +457,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openApp() {
-        fails = 0
         pin = ""
         unlocked = true
-        lastActive = System.currentTimeMillis()
+        lastActive = SystemClock.elapsedRealtime()
         nav("home")
     }
 
@@ -476,11 +472,8 @@ class MainActivity : AppCompatActivity() {
     private fun forgotPin() {
         AlertDialog.Builder(this).setTitle("Reset S.P.D?")
             .setMessage("The PIN cannot be recovered. Resetting erases your account on this phone, and you set it up again." +
-                if (isVictim()) " Your guardians will be told by SMS that protection was reset." else "")
-            .setPositiveButton("Reset") { _, _ ->
-                if (isVictim() && granted(Manifest.permission.SEND_SMS)) Messenger.toGuardians(this, "RESET")
-                resetAll()
-            }
+                if (isVictim()) " If you have an active guardian, they must reply YES by SMS before the reset happens." else "")
+            .setPositiveButton("Reset") { _, _ -> requestReset() }
             .setNegativeButton("Cancel", null).show()
     }
 
@@ -549,7 +542,8 @@ class MainActivity : AppCompatActivity() {
             Ui.tile(this, R.drawable.ic_lock, "PIN and duress PIN", "Change your PINs", Ui.CYAN) { nav("pins") },
             Ui.tile(this, R.drawable.ic_check, "Permissions", if (missing == 0) "All granted" else "$missing still needed", if (missing == 0) Ui.GREEN else Ui.AMBER) { nav("perms") },
             Ui.tile(this, R.drawable.ic_msg, "Test alert", "Send a test SMS", Ui.CYAN) { testSms() },
-            Ui.tile(this, R.drawable.ic_clock, "Demo mode", if (Prefs.demo(this)) "On: 1-minute calls" else "Off: 30-minute calls", if (Prefs.demo(this)) Ui.AMBER else Ui.CYAN) { nav("settings") },
+            if (Prefs.demoAllowed) Ui.tile(this, R.drawable.ic_clock, "Demo mode", if (Prefs.demo(this)) "On: 1-minute calls" else "Off: 30-minute calls", if (Prefs.demo(this)) Ui.AMBER else Ui.CYAN) { nav("settings") }
+            else Ui.tile(this, R.drawable.ic_clock, "Settings", "Log out or reset", Ui.CYAN) { nav("settings") },
             Ui.tile(this, R.drawable.ic_info, "How it works", "The rule in plain words", Ui.CYAN) { nav("how") },
             Ui.tile(this, R.drawable.ic_user, "Profile", "Your account", Ui.CYAN) { nav("profile") }
         ))
@@ -580,21 +574,31 @@ class MainActivity : AppCompatActivity() {
 
     private fun guardiansPage() {
         topBar("Guardians", true)
-        add(Ui.text(this, "Family members who get an SMS if a call looks like a scam. They do not need the app, and can reply YES or NO to approve or block a payment.", 14f, Ui.MUTED).apply {
+        add(Ui.text(this, "Family members who get an SMS if a call looks like a scam. They do not need the app. Each one must reply JOIN to agree, and starts 24 hours after being added. Removing a guardian needs another guardian's YES.", 14f, Ui.MUTED).apply {
             setPadding(0, Ui.dp(this@MainActivity, 12), 0, 0)
         })
         val gs = Prefs.guardians(this)
         gs.forEach { g ->
-            val pending = g.activeAt > System.currentTimeMillis()
+            val left = Prefs.waitLeftMs(this, g)
+            val pending = !g.joined || left > 0
+            val note = when {
+                !g.joined -> " · waiting for them to reply JOIN"
+                left > 0 -> " · active in ${(left + 3_599_999) / 3_600_000} h"
+                else -> ""
+            }
             val c = Ui.card(this, if (pending) Ui.AMBER else Ui.LINE)
             val r = Ui.row(this, 0)
             r.addView(Ui.avatar(this, g.name.take(1).uppercase().ifBlank { "G" }, if (pending) Ui.AMBER else Ui.CYAN))
             val t = Ui.col(this)
             t.addView(Ui.text(this, g.name, 16f, Ui.INK, true))
-            t.addView(Ui.text(this, g.phone + if (pending) " · active in 24 h" else "", 13f, if (pending) Ui.AMBER else Ui.MUTED))
+            t.addView(Ui.text(this, g.phone + note, 13f, if (pending) Ui.AMBER else Ui.MUTED))
             r.addView(t)
             r.addView(Ui.small(this, "Remove") { removeGuardianDialog(g) })
             c.addView(r)
+            if (!g.joined) c.addView(Ui.small(this, "Resend invite") {
+                Prefs.ensureJoinCode(this, g.phone)?.let { Messenger.sms(this, it.phone, Messenger.text(this, "ADDED", code = it.joinCode)) }
+                toast("Invite sent again to ${g.name}")
+            })
             add(c)
         }
         if (gs.isEmpty()) add(Ui.card(this).apply { addView(Ui.text(this@MainActivity, "No guardians yet.", 14f, Ui.MUTED)) })
@@ -606,7 +610,7 @@ class MainActivity : AppCompatActivity() {
         topBar("PIN and duress PIN", true)
         val c = Ui.card(this)
         c.addView(Ui.text(this, "Your PIN", 16f, Ui.INK, true))
-        c.addView(Ui.text(this, "Opens the app, switches protection off and removes guardians.", 13f, Ui.MUTED))
+        c.addView(Ui.text(this, "Opens the app, switches protection off, and asks your guardians before removing one.", 13f, Ui.MUTED))
         add(c)
         val d = Ui.card(this, Ui.AMBER)
         d.addView(Ui.text(this, "Your duress PIN", 16f, Ui.AMBER, true))
@@ -657,17 +661,20 @@ class MainActivity : AppCompatActivity() {
     private fun settingsPage() {
         topBar("Settings", true)
         val dc = Ui.card(this)
-        dc.addView(Ui.text(this, "Demo mode", 17f, Ui.INK, true))
-        dc.addView(Ui.text(this, "For the hackathon: the pause screen appears after a 1-minute call instead of 30, and new guardians are active at once.", 13f, Ui.MUTED))
-        @Suppress("DEPRECATION")
-        val sw = Switch(this).apply {
-            text = "Demo mode"
-            setTextColor(Ui.INK)
-            isChecked = Prefs.demo(this@MainActivity)
-            setOnCheckedChangeListener { _, v -> Prefs.setDemo(this@MainActivity, v) }
+        if (Prefs.demoAllowed) {
+            // Test builds only. A release build has no demo mode at all.
+            dc.addView(Ui.text(this, "Demo mode (test build only)", 17f, Ui.INK, true))
+            dc.addView(Ui.text(this, "For the hackathon: the pause screen appears after a 1-minute call instead of 30, and new guardians wait 1 minute instead of 24 hours.", 13f, Ui.MUTED))
+            @Suppress("DEPRECATION")
+            val sw = Switch(this).apply {
+                text = "Demo mode"
+                setTextColor(Ui.INK)
+                isChecked = Prefs.demo(this@MainActivity)
+                setOnCheckedChangeListener { _, v -> Prefs.setDemo(this@MainActivity, v) }
+            }
+            dc.addView(sw)
+            add(dc)
         }
-        dc.addView(sw)
-        add(dc)
         add(Ui.button(this, "Log out") { logout() })
         add(Ui.button(this, "Reset this phone (needs PIN)") { resetWithPin() })
     }
@@ -795,12 +802,12 @@ class MainActivity : AppCompatActivity() {
         val steps = if (isVictim()) listOf(
             "S.P.D watches three signals" to "A call running 30 minutes or more, a payment or bank app opened during it, and a bank OTP arriving.",
             "It pauses the payment" to "When you open a payment app during a long call, a pause screen appears on top. You can call your family or ask them to approve.",
-            "Your family decides with you" to "Guardians get an SMS and reply YES or NO. Only replies from saved guardians count.",
+            "Your family decides with you" to "Guardians get an SMS and reply YES or NO with their own 6-digit code. Only replies from saved guardians, with the right code, count. After a long call, a payment app and a bank OTP together, you cannot skip the pause without a YES.",
             "Screen sharing sets it off at once" to "If your screen is shared in a video call, or a remote-control app opens during a call, S.P.D stops you and alerts your family.",
             "A duress PIN for the worst case" to "Forced to switch S.P.D off? Enter the duress PIN. It looks off, stays on, and tells your family."
         ) else listOf(
             "COERCION ALERT" to "A long call, a payment app and a bank OTP happened together. Call them straight away.",
-            "Payment approval needed" to "They want to pay during a long call. Reply NO unless you know exactly who they are paying.",
+            "Payment approval needed" to "They want to pay during a long call. Reply NO and your code unless you know exactly who they are paying. S.P.D never sends links: an SMS with a link is fake.",
             "Screen sharing or remote control" to "A scammer may be watching their phone. Call them and tell them to hang up.",
             "DURESS PIN USED" to "Someone is forcing them to switch S.P.D off. Call them, and consider calling 1930 or the police.",
             "S.P.D is being removed" to "Someone is taking protection off their phone. Check in with them."
@@ -976,7 +983,12 @@ class MainActivity : AppCompatActivity() {
             addView(e)
         }
         AlertDialog.Builder(this).setTitle(title).setView(box)
-            .setPositiveButton("OK") { _, _ -> onResult(Prefs.checkPin(this, e.text.toString())) }
+            .setPositiveButton("OK") { _, _ ->
+                // Same persistent lockout as the lock screen, so the PIN cannot be guessed here instead.
+                val r = Prefs.tryPin(this, e.text.toString())
+                if (r == Prefs.PIN_LOCKED) toast("Too many wrong tries. Wait ${Prefs.pinLockLeftMs(this) / 1000 + 1} seconds.")
+                else onResult(r)
+            }
             .setNegativeButton("Cancel", null).show()
     }
 
@@ -1013,16 +1025,10 @@ class MainActivity : AppCompatActivity() {
                     n.text.isBlank() || number.length != 10 -> toast("Enter a name and a 10-digit number")
                     number == Prefs.phone(this) -> toast("That is your own number")
                     else -> {
-                        val before = Prefs.activeGuardians(this)
                         val g = Prefs.addGuardian(this, n.text.toString(), number)
-                        Messenger.sms(this, g.phone, Messenger.text(this, "ADDED"))
-                        if (g.activeAt > System.currentTimeMillis()) {
-                            val warn = "${Messenger.PREFIX}: ${g.name} (${g.phone}) is being added as ${Prefs.name(this)}'s guardian and will be active in 24 hours. If you did not expect this, call ${Prefs.phone(this)}."
-                            before.forEach { Messenger.sms(this, it.phone, warn) }
-                            toast("${g.name} will be active in 24 hours. Your other guardians were told.")
-                        } else {
-                            toast("${g.name} added and sent a welcome SMS")
-                        }
+                        Messenger.invite(this, g)
+                        val wait = if (Prefs.demo(this)) "1 minute (demo mode)" else "24 hours"
+                        toast("${g.name} was sent an invite. They must reply JOIN, and start after $wait.")
                         build(true)
                     }
                 }
@@ -1034,9 +1040,13 @@ class MainActivity : AppCompatActivity() {
         askPin("Enter your PIN to remove ${g.name}") { r ->
             when (r) {
                 1 -> {
-                    Prefs.removeGuardian(this, g.phone)
-                    Messenger.sms(this, g.phone, Messenger.text(this, "REMOVED"))
-                    toast("${g.name} removed")
+                    if (Messenger.requestChange(this, Prefs.CHANGE_REMOVE, g)) {
+                        toast("Your guardian was asked to approve removing ${g.name}. It happens when they reply YES.")
+                    } else {
+                        // No active guardian to ask (for example, only invited ones): the PIN is enough.
+                        Messenger.applyChange(this, Prefs.CHANGE_REMOVE, g.phone)
+                        toast("${g.name} removed")
+                    }
                     build(true)
                 }
                 2 -> duressOff()
@@ -1048,14 +1058,21 @@ class MainActivity : AppCompatActivity() {
     private fun resetWithPin() {
         askPin("Enter your PIN to reset") { r ->
             when (r) {
-                1 -> {
-                    if (isVictim() && granted(Manifest.permission.SEND_SMS)) Messenger.toGuardians(this, "RESET")
-                    resetAll()
-                }
+                1 -> requestReset()
                 2 -> duressOff()
                 else -> toast("Wrong PIN")
             }
         }
+    }
+
+    /** A reset switches protection off, so an active guardian must say YES first. */
+    private fun requestReset() {
+        if (isVictim() && Messenger.requestChange(this, Prefs.CHANGE_RESET, null)) {
+            toast("Your guardians were asked to approve the reset. It happens when one replies YES.")
+            return
+        }
+        if (isVictim() && granted(Manifest.permission.SEND_SMS)) Messenger.toGuardians(this, "RESET")
+        resetAll()
     }
 
     private fun resetAll() {

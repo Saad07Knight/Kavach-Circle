@@ -8,6 +8,7 @@ import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.WindowManager
 import android.widget.Button
@@ -22,6 +23,10 @@ import androidx.core.content.ContextCompat
  * The pause screen. It opens on top of Paytm / Google Pay / PhonePe when a payment app is opened
  * during a long call. It is a full screen of its own rather than a floating overlay, because many
  * UPI apps hide floating overlays to stop overlay attacks.
+ *
+ * It also defends itself against overlays: other apps' floating windows are hidden while it is in
+ * front, and "Continue" ignores taps through a covering window and clicks no finger made ([TouchGuard]).
+ * Once all three signals have fired, "Continue" stays locked until a guardian replies YES.
  */
 class InterventionActivity : AppCompatActivity() {
 
@@ -65,10 +70,13 @@ class InterventionActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        TouchGuard.hideOverlays(this)
+        // Drop every tap that arrives while another app's window covers this screen (tapjacking).
+        window.decorView.filterTouchesWhenObscured = true
         app = intent.getStringExtra("app") ?: app
         kind = intent.getIntExtra("kind", 0)
         remote = kind != 0
-        openedAt = System.currentTimeMillis()
+        openedAt = SystemClock.elapsedRealtime()
 
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -105,7 +113,8 @@ class InterventionActivity : AppCompatActivity() {
         root.addView(Ui.button(this, "Call my family now", Ui.RED, Ui.DARK) { callFamily() })
         askBtn = Ui.button(this, "Ask my family to approve this payment", Ui.CYAN, Ui.DARK) { askApproval() }
         if (!remote) root.addView(askBtn)
-        continueBtn = Ui.button(this, "Continue without approval") { continueAnyway() }
+        continueBtn = Ui.button(this, "Continue without approval") { }
+        TouchGuard.protect(continueBtn) { continueAnyway() }
         root.addView(continueBtn)
         root.addView(Ui.button(this, "Go to home screen") { goHome() })
         root.addView(Ui.text(this, "This screen is hidden from screen sharing, so the caller cannot see it.", 12f, Ui.MUTED))
@@ -143,9 +152,19 @@ class InterventionActivity : AppCompatActivity() {
         handler.removeCallbacks(refresh)
     }
 
+    private fun secondsLeft(): Int =
+        Prefs.continueWaitSec(this) - ((SystemClock.elapsedRealtime() - openedAt) / 1000).toInt()
+
+    /** All three signals have fired, so only a guardian's YES unlocks "Continue". */
+    private fun locked(): Boolean = !remote && (Engine.alertSent || Engine.allThreeSignals(this))
+
+    private fun canContinue(): Boolean {
+        val st = if (remote) Engine.APPROVAL_NONE else Prefs.approvalState(this)
+        return PauseRule.canContinue(locked(), st == Engine.APPROVAL_YES, st == Engine.APPROVAL_NO, secondsLeft())
+    }
+
     private fun update() {
-        val wait = Prefs.continueWaitSec(this)
-        val left = wait - ((System.currentTimeMillis() - openedAt) / 1000).toInt()
+        val left = secondsLeft()
         val by = Prefs.approverName(this).ifBlank { "Your family" }
         when (if (remote) Engine.APPROVAL_NONE else Prefs.approvalState(this)) {
             Engine.APPROVAL_WAITING -> {
@@ -169,14 +188,24 @@ class InterventionActivity : AppCompatActivity() {
                 askBtn.isEnabled = false
                 return
             }
-            else -> status.text = ""
+            else -> {
+                status.text = ""
+                askBtn.isEnabled = true
+            }
         }
-        if (left > 0) {
-            continueBtn.isEnabled = false
-            continueBtn.text = "Continue without approval (in ${left}s)"
-        } else {
-            continueBtn.isEnabled = true
-            continueBtn.text = "Continue without approval"
+        when {
+            locked() -> {
+                continueBtn.isEnabled = false
+                continueBtn.text = "Locked until your family replies YES"
+            }
+            left > 0 -> {
+                continueBtn.isEnabled = false
+                continueBtn.text = "Continue without approval (in ${left}s)"
+            }
+            else -> {
+                continueBtn.isEnabled = true
+                continueBtn.text = "Continue without approval"
+            }
         }
     }
 
@@ -189,18 +218,16 @@ class InterventionActivity : AppCompatActivity() {
     }
 
     private fun askApproval() {
-        if (Prefs.activeGuardians(this).isEmpty()) {
-            status.text = "Add a guardian in S.P.D first."
+        if (!Messenger.requestApproval(this, Engine.minutes().toInt(), app)) {
+            status.text = "No guardian is active yet. A new guardian must reply JOIN and wait 24 hours."
             status.setTextColor(Ui.RED)
             return
         }
-        val code = Crypto.approvalCode()
-        Prefs.startApproval(this, code)
-        Messenger.toGuardians(this, "APPROVE_REQ", Engine.minutes().toInt(), app, code)
         update()
     }
 
     private fun continueAnyway() {
+        if (!canContinue()) { update(); return }
         if (remote || Prefs.approvalState(this) != Engine.APPROVAL_YES) {
             Messenger.toGuardians(this, "CONTINUED", app = app)
         }

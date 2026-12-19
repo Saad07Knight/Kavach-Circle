@@ -20,6 +20,8 @@
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- Hide other apps' floating windows over the pause screen (anti-overlay, Android 12+) -->
+    <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
 
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
@@ -92,6 +94,11 @@
                 <action android:name="android.provider.Telephony.SMS_RECEIVED" />
             </intent-filter>
         </receiver>
+
+        <!-- Result of each SMS send, so failed alerts are retried -->
+        <receiver
+            android:name=".SmsSentReceiver"
+            android:exported="false" />
 
         <receiver
             android:name=".BootReceiver"

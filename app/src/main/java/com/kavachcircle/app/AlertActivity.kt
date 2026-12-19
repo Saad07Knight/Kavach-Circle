@@ -47,6 +47,8 @@ class AlertActivity : AppCompatActivity() {
             "ALERT" -> "COERCION ALERT"
             "HELP" -> "They need you now"
             "APPROVE_REQ" -> "Payment approval needed"
+            "CHANGE_REQ" -> "Approve a change to S.P.D?"
+            "INVITE" -> "Guardian invite"
             "DURESS" -> "DURESS PIN USED"
             "TAMPER" -> "S.P.D is being removed"
             else -> "S.P.D"
@@ -73,6 +75,9 @@ class AlertActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+        TouchGuard.hideOverlays(this)
+        // Drop every tap that arrives while another app's window covers this screen (tapjacking).
+        window.decorView.filterTouchesWhenObscured = true
         if (Build.VERSION.SDK_INT >= 27) {
             setShowWhenLocked(true)
             setTurnScreenOn(true)
@@ -103,7 +108,7 @@ class AlertActivity : AppCompatActivity() {
         val serious = type in AUTO_CALL
         val color = when (type) {
             "DURESS", "TAMPER" -> Ui.RED
-            "ALERT", "HELP", "APPROVE_REQ" -> Ui.AMBER
+            "ALERT", "HELP", "APPROVE_REQ", "CHANGE_REQ" -> Ui.AMBER
             else -> Ui.CYAN
         }
         vibrate(serious)
@@ -130,9 +135,29 @@ class AlertActivity : AppCompatActivity() {
                 Messenger.sms(this, Prefs.victimPhone(this), "NO $code")
                 done("You blocked the payment. They have been told not to pay.")
             })
-            root.addView(Ui.button(this, "Approve this payment") {
-                Messenger.sms(this, Prefs.victimPhone(this), "YES $code")
-                done("You approved the payment.")
+            root.addView(Ui.button(this, "Approve this payment") { }.also { b ->
+                TouchGuard.protect(b) {
+                    Messenger.sms(this, Prefs.victimPhone(this), "YES $code")
+                    done("You approved the payment.")
+                }
+            })
+        }
+        if (type == "CHANGE_REQ" && code.isNotEmpty()) {
+            root.addView(Ui.button(this, "Refuse this change", Ui.RED, Ui.DARK) {
+                Messenger.sms(this, Prefs.victimPhone(this), "NO $code")
+                done("You refused. Nothing was changed.")
+            })
+            root.addView(Ui.button(this, "Allow this change") { }.also { b ->
+                TouchGuard.protect(b) {
+                    Messenger.sms(this, Prefs.victimPhone(this), "YES $code")
+                    done("You allowed the change.")
+                }
+            })
+        }
+        if (type == "INVITE" && code.isNotEmpty()) {
+            root.addView(Ui.button(this, "Agree to be a guardian", Ui.CYAN, Ui.DARK) {
+                Messenger.sms(this, Prefs.victimPhone(this), "JOIN $code")
+                done("You agreed. Alerts start after a 24-hour wait.")
             })
         }
         if (serious) {
