@@ -63,7 +63,7 @@ android {
 }
 
 dependencies {
-    implementation("androidx.core:core-ktx:1.12.0")
+    implementation("androidx.core:core-ktx:1.20.0")
     implementation("androidx.appcompat:appcompat:1.6.1")
     // Wave 2: fingerprint-unlocked approval keys, and QR codes for in-person pairing
     implementation("androidx.biometric:biometric:1.1.0")
