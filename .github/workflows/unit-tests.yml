@@ -27,6 +27,9 @@ jobs:
       - name: Run unit tests
         run: gradle testDebugUnitTest --no-daemon --stacktrace
 
+      - name: Build the minified demo APK (unsigned here), to catch R8 and resource problems
+        run: gradle assembleDemo --no-daemon --stacktrace
+
       - name: Summarise test results
         if: always()
         run: |

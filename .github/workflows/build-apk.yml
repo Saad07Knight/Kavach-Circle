@@ -44,7 +44,7 @@ jobs:
           SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
           SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
           SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
-        run: gradle assembleRelease --no-daemon --stacktrace
+        run: gradle assembleRelease assembleDemo --no-daemon --stacktrace
 
       - name: Check the signature and name the APK
         run: |
@@ -53,10 +53,13 @@ jobs:
           "$APKSIGNER" verify --print-certs "$APK"
           cp "$APK" SPD.apk
           cp SPD.apk KavachCircle.apk
+          DEMO=app/build/outputs/apk/demo/app-demo.apk
+          "$APKSIGNER" verify --print-certs "$DEMO"
+          cp "$DEMO" SPD-demo.apk
 
       - name: Write SHA-256 checksums
         run: |
-          sha256sum SPD.apk KavachCircle.apk > SHA256SUMS.txt
+          sha256sum SPD.apk KavachCircle.apk SPD-demo.apk > SHA256SUMS.txt
           cat SHA256SUMS.txt
           echo "SPD_SHA256=$(sha256sum SPD.apk | cut -d' ' -f1)" >> "$GITHUB_ENV"
 
@@ -69,6 +72,7 @@ jobs:
           name: SPD-apk
           path: |
             SPD.apk
+            SPD-demo.apk
             SHA256SUMS.txt
 
       - name: Publish the download link
@@ -81,9 +85,11 @@ jobs:
             echo
             echo "SHA-256 of SPD.apk: $SPD_SHA256"
             echo
+            echo "SPD-demo.apk is for testing: it installs next to the real app as 'S.P.D Demo' and has a demo switch (1-minute calls, 1-minute guardian wait)."
+            echo
             echo "Check it before installing: sha256sum SPD.apk (Linux/Mac) or certutil -hashfile SPD.apk SHA256 (Windows). All checksums are in SHA256SUMS.txt."
           } > notes.md
-          gh release create app SPD.apk KavachCircle.apk SHA256SUMS.txt \
+          gh release create app SPD.apk KavachCircle.apk SPD-demo.apk SHA256SUMS.txt \
             --title "S.P.D (build ${{ github.run_number }})" \
             --notes-file notes.md \
             --latest
