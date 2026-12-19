@@ -1,0 +1,135 @@
+                    
+                    
+┌──────────────────┐
+│ 21 Code Findings │
+└──────────────────┘
+                        
+    app/build.gradle.kts
+   ❯❯❱ security.semgrep.spd-committed-signing-password
+          ❰❰ Blocking ❱❱
+          Signing keystore password is committed to the repository, so anyone can sign a look-alike APK that
+          Android treats as an update of S.P.D. (Finding F-02, MASVS-CODE / MASVS-RESILIENCE)               
+                                                                                                            
+           23┆ storePassword = "kavachdemo"
+            ⋮┆----------------------------------------
+           25┆ keyPassword = "kavachdemo"
+                                                           
+    app/src/main/java/com/kavachcircle/app/AlertActivity.kt
+    ❯❱ security.semgrep.spd-missing-tapjacking-filter
+          ❰❰ Blocking ❱❱
+          Security-critical screen sets FLAG_SECURE but never sets filterTouchesWhenObscured or         
+          HIDE_OVERLAY_WINDOWS, so a transparent overlay can pass taps through it. (Finding F-05, MASVS-
+          PLATFORM-3)                                                                                   
+                                                                                                        
+           75┆ window.setFlags(WindowManager.LayoutParams.FLAG_SECURE,
+               WindowManager.LayoutParams.FLAG_SECURE)                
+                                                    
+    app/src/main/java/com/kavachcircle/app/Crypto.kt
+    ❯❱ security.semgrep.spd-unsalted-fast-pin-hash
+          ❰❰ Blocking ❱❱
+          A 4-digit PIN hashed with one round of SHA-256 can be brute-forced offline in well under a second  
+          (10,000 candidates). Keep the PIN check behind a Keystore key with user-auth or use a slow KDF, and
+          rate-limit every PIN prompt. (Finding F-15, MASVS-AUTH / MASVS-CRYPTO)                             
+                                                                                                             
+           20┆ MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") {
+               "%02x".format(it) }                                                            
+                                                    
+    app/src/main/java/com/kavachcircle/app/Engine.kt
+    ❯❱ security.semgrep.spd-wall-clock-security-timer
+          ❰❰ Blocking ❱❱
+          Security timer uses System.currentTimeMillis(), which follows the phone's clock. Moving the clock 
+          forward skips guardian waits and approval expiry. Use SystemClock.elapsedRealtime() for durations,
+          plus a guardian-signed timestamp for waits that must survive a reboot. (Finding F-04, MASVS-      
+          RESILIENCE / MASVS-PLATFORM)                                                                      
+                                                                                                            
+           64┆ fun minutes(): Double = if (callStart == 0L) 0.0 else (System.currentTimeMillis() -
+               callStart) / 60000.0                                                               
+            ⋮┆----------------------------------------
+           85┆ val now = System.currentTimeMillis()
+            ⋮┆----------------------------------------
+          100┆ val now = System.currentTimeMillis()
+                                                                  
+    app/src/main/java/com/kavachcircle/app/InterventionActivity.kt
+    ❯❱ security.semgrep.spd-missing-tapjacking-filter
+          ❰❰ Blocking ❱❱
+          Security-critical screen sets FLAG_SECURE but never sets filterTouchesWhenObscured or         
+          HIDE_OVERLAY_WINDOWS, so a transparent overlay can pass taps through it. (Finding F-05, MASVS-
+          PLATFORM-3)                                                                                   
+                                                                                                        
+           67┆ window.setFlags(WindowManager.LayoutParams.FLAG_SECURE,
+               WindowManager.LayoutParams.FLAG_SECURE)                
+   
+    ❯❱ security.semgrep.spd-wall-clock-security-timer
+          ❰❰ Blocking ❱❱
+          Security timer uses System.currentTimeMillis(), which follows the phone's clock. Moving the clock 
+          forward skips guardian waits and approval expiry. Use SystemClock.elapsedRealtime() for durations,
+          plus a guardian-signed timestamp for waits that must survive a reboot. (Finding F-04, MASVS-      
+          RESILIENCE / MASVS-PLATFORM)                                                                      
+                                                                                                            
+           71┆ openedAt = System.currentTimeMillis()
+            ⋮┆----------------------------------------
+          148┆ val left = wait - ((System.currentTimeMillis() - openedAt) / 1000).toInt()
+                                                          
+    app/src/main/java/com/kavachcircle/app/MainActivity.kt
+    ❯❱ security.semgrep.spd-missing-tapjacking-filter
+          ❰❰ Blocking ❱❱
+          Security-critical screen sets FLAG_SECURE but never sets filterTouchesWhenObscured or         
+          HIDE_OVERLAY_WINDOWS, so a transparent overlay can pass taps through it. (Finding F-05, MASVS-
+          PLATFORM-3)                                                                                   
+                                                                                                        
+           98┆ window.setFlags(WindowManager.LayoutParams.FLAG_SECURE,
+               WindowManager.LayoutParams.FLAG_SECURE)                
+                                                       
+    app/src/main/java/com/kavachcircle/app/Messenger.kt
+   ❯❯❱ security.semgrep.spd-apk-link-in-sms
+          ❰❰ Blocking ❱❱
+          An SMS contains a download link to an APK. This trains users to install apps from SMS links, the
+          same trick scammers use. Point guardians to an official store listing or the website instead.   
+          (Finding F-03, MASVS-PLATFORM / social engineering)                                             
+                                                                                                          
+           15┆ const val APK_LINK = "https://github.com/Saad07Knight/Kavach-
+               Circle/releases/latest/download/SPD.apk"                     
+   
+    ❯❱ security.semgrep.spd-sms-without-sent-intent
+          ❰❰ Blocking ❱❱
+          SMS is sent with no sent/delivered PendingIntent, so failures are invisible and never retried, and
+          there is no rate limit in front of it. (Finding F-08, MASVS-PLATFORM)                             
+                                                                                                            
+           26┆ if (parts.size > 1) sm.sendMultipartTextMessage(to, null, parts, null, null)
+            ⋮┆----------------------------------------
+           27┆ else sm.sendTextMessage(to, null, text, null, null)
+                                                   
+    app/src/main/java/com/kavachcircle/app/Prefs.kt
+    ❯❱ security.semgrep.spd-plain-sharedpreferences
+          ❰❰ Blocking ❱❱
+          Guardian numbers, PIN hashes and approval codes are written to plain SharedPreferences. Use      
+          EncryptedSharedPreferences or Jetpack DataStore with a Keystore-backed key. (Finding F-09, MASVS-
+          STORAGE-1)                                                                                       
+                                                                                                           
+           24┆ c.applicationContext.getSharedPreferences("kavach", Context.MODE_PRIVATE)
+   
+   ❯❯❱ security.semgrep.spd-demo-mode-default-on
+          ❰❰ Blocking ❱❱
+          Demo mode defaults to ON and can be switched without a PIN. In demo mode new guardians are active at
+          once and the pause wait drops to 30 s. Gate it on BuildConfig.DEBUG. (Finding F-01, MASVS-CODE /    
+          MASVS-AUTH)                                                                                         
+                                                                                                              
+           41┆ fun demo(c: Context): Boolean = p(c).getBoolean("demo", true)
+   
+    ❯❱ security.semgrep.spd-wall-clock-security-timer
+          ❰❰ Blocking ❱❱
+          Security timer uses System.currentTimeMillis(), which follows the phone's clock. Moving the clock 
+          forward skips guardian waits and approval expiry. Use SystemClock.elapsedRealtime() for durations,
+          plus a guardian-signed timestamp for waits that must survive a reboot. (Finding F-04, MASVS-      
+          RESILIENCE / MASVS-PLATFORM)                                                                      
+                                                                                                            
+           68┆ val g = Guardian(name.trim(), Phone.norm(phone), System.currentTimeMillis() + delay)
+            ⋮┆----------------------------------------
+           76┆ guardians(c).filter { it.activeAt <= System.currentTimeMillis() }
+            ⋮┆----------------------------------------
+          120┆ val age = System.currentTimeMillis() - p(c).getLong("apAt", 0L)
+            ⋮┆----------------------------------------
+          127┆ .putLong("apAt", System.currentTimeMillis()).putString("apBy", "").commit()
+            ⋮┆----------------------------------------
+          145┆ arr.put(JSONObject().put("t", System.currentTimeMillis()).put("type", type).put("body",
+               body))                                                                                 

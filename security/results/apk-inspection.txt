@@ -1,0 +1,8 @@
+6977dc50ea0d1f168c7c79c17aac72ad2cfa687a65d1a4421d3e3af177cc18a4  SPD.apk
+package com.kavachcircle.app 1.0-hackrush
+debuggable true
+allowBackup false
+usesCleartextTraffic None
+signing schemes v1/v2/v3: False True False
+signer: Common Name: Kavach Circle Demo, Organization: Team Power Rangers, Country: IN
+cert sha256: 26 21 F0 83 A5 DB 90 16 B2 29 84 FE 63 C2 73 65 E9 CD B7 49 DF AA 54 C1 67 EC A4 BD DC 2B 98 C7

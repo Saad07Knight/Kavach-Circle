@@ -1,0 +1,101 @@
+# Project-specific Semgrep rules for S.P.D.
+# Each rule turns one finding from docs/security/SECURITY-TESTING-REPORT.md into a repeatable check.
+# Run: semgrep scan --metrics=off --config security/semgrep/spd-rules.yml .
+rules:
+  - id: spd-wall-clock-security-timer
+    languages: [kotlin]
+    severity: WARNING
+    message: >-
+      Security timer uses System.currentTimeMillis(), which follows the phone's clock. Moving the
+      clock forward skips guardian waits and approval expiry. Use SystemClock.elapsedRealtime()
+      for durations, plus a guardian-signed timestamp for waits that must survive a reboot.
+      (Finding F-04, MASVS-RESILIENCE / MASVS-PLATFORM)
+    pattern: System.currentTimeMillis()
+    paths:
+      include: ["**/Prefs.kt", "**/Engine.kt", "**/InterventionActivity.kt"]
+
+  - id: spd-plain-sharedpreferences
+    languages: [kotlin]
+    severity: WARNING
+    message: >-
+      Guardian numbers, PIN hashes and approval codes are written to plain SharedPreferences.
+      Use EncryptedSharedPreferences or Jetpack DataStore with a Keystore-backed key.
+      (Finding F-09, MASVS-STORAGE-1)
+    pattern: $C.getSharedPreferences($NAME, Context.MODE_PRIVATE)
+    paths:
+      include: ["app/src/main/**"]
+
+  - id: spd-sms-without-sent-intent
+    languages: [kotlin]
+    severity: WARNING
+    message: >-
+      SMS is sent with no sent/delivered PendingIntent, so failures are invisible and never retried,
+      and there is no rate limit in front of it. (Finding F-08, MASVS-PLATFORM)
+    pattern-either:
+      - pattern: $SM.sendTextMessage($TO, null, $TEXT, null, null)
+      - pattern: $SM.sendMultipartTextMessage($TO, null, $PARTS, null, null)
+
+  - id: spd-unsalted-fast-pin-hash
+    languages: [kotlin]
+    severity: WARNING
+    message: >-
+      A 4-digit PIN hashed with one round of SHA-256 can be brute-forced offline in well under a
+      second (10,000 candidates). Keep the PIN check behind a Keystore key with user-auth or use a
+      slow KDF, and rate-limit every PIN prompt. (Finding F-15, MASVS-AUTH / MASVS-CRYPTO)
+    pattern: MessageDigest.getInstance("SHA-256")
+
+  - id: spd-apk-link-in-sms
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      An SMS contains a download link to an APK. This trains users to install apps from SMS links,
+      the same trick scammers use. Point guardians to an official store listing or the website
+      instead. (Finding F-03, MASVS-PLATFORM / social engineering)
+    pattern-regex: https?://[^\s"]*\.apk
+    paths:
+      include: ["app/src/main/**"]
+
+  - id: spd-demo-mode-default-on
+    languages: [kotlin]
+    severity: ERROR
+    message: >-
+      Demo mode defaults to ON and can be switched without a PIN. In demo mode new guardians are
+      active at once and the pause wait drops to 30 s. Gate it on BuildConfig.DEBUG.
+      (Finding F-01, MASVS-CODE / MASVS-AUTH)
+    pattern: $P.getBoolean("demo", true)
+
+  - id: spd-committed-signing-password
+    languages: [generic]
+    severity: ERROR
+    message: >-
+      Signing keystore password is committed to the repository, so anyone can sign a look-alike
+      APK that Android treats as an update of S.P.D. (Finding F-02, MASVS-CODE / MASVS-RESILIENCE)
+    pattern-regex: (storePassword|keyPassword)\s*=\s*"[^"]+"
+    paths:
+      include: ["*.gradle.kts", "*.gradle"]
+
+  - id: spd-missing-tapjacking-filter
+    languages: [kotlin]
+    severity: WARNING
+    message: >-
+      Security-critical screen sets FLAG_SECURE but never sets filterTouchesWhenObscured or
+      HIDE_OVERLAY_WINDOWS, so a transparent overlay can pass taps through it. (Finding F-05,
+      MASVS-PLATFORM-3)
+    patterns:
+      - pattern-inside: |
+          fun onCreate(...) {
+            ...
+          }
+      - pattern: window.setFlags(WindowManager.LayoutParams.FLAG_SECURE, WindowManager.LayoutParams.FLAG_SECURE)
+      - pattern-not-inside: |
+          fun onCreate(...) {
+            ...
+            $X.filterTouchesWhenObscured = true
+            ...
+          }
+      - pattern-not-inside: |
+          fun onCreate(...) {
+            ...
+            window.setHideOverlayWindows(true)
+            ...
+          }

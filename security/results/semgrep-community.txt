@@ -1,0 +1,52 @@
+                   
+                   
+┌─────────────────┐
+│ 6 Code Findings │
+└─────────────────┘
+                                   
+    .github/workflows/build-apk.yml
+    ❯❱ tmp.scan.rules.yaml.github-actions.security.github-actions-mutable-action-tag
+          ❰❰ Blocking ❱❱
+          GitHub Actions step uses a mutable tag or branch reference. Tags and branch names can be silently   
+          repointed by the action owner, enabling supply-chain attacks — as seen in the trivy-action and kics-
+          github-action compromises. Pin the reference to a full 40-character commit SHA instead, e.g. `uses: 
+          actions/checkout@8ade135a41bc03ea155e62e844d188df1ea18608`.                                         
+                                                                                                              
+           15┆ - uses: actions/checkout@v4
+            ⋮┆----------------------------------------
+           17┆ - uses: actions/setup-java@v4
+   
+    ❯❱ tmp.scan.rules.yaml.github-actions.security.audit.third-party-action-not-pinned-to-commit-sha
+          ❰❰ Blocking ❱❱
+          An action sourced from a third-party repository on GitHub is not pinned to a full length commit SHA.
+          Pinning an action to a full length commit SHA is currently the only way to use an action as an      
+          immutable release. Pinning to a particular SHA helps mitigate the risk of a bad actor adding a      
+          backdoor to the action's repository, as they would need to generate a SHA-1 collision for a valid   
+          Git object payload.                                                                                 
+                                                                                                              
+           22┆ - uses: gradle/actions/setup-gradle@v4
+   
+    ❯❱ tmp.scan.rules.yaml.github-actions.security.github-actions-mutable-action-tag
+          ❰❰ Blocking ❱❱
+          GitHub Actions step uses a mutable tag or branch reference. Tags and branch names can be silently   
+          repointed by the action owner, enabling supply-chain attacks — as seen in the trivy-action and kics-
+          github-action compromises. Pin the reference to a full 40-character commit SHA instead, e.g. `uses: 
+          actions/checkout@8ade135a41bc03ea155e62e844d188df1ea18608`.                                         
+                                                                                                              
+           22┆ - uses: gradle/actions/setup-gradle@v4
+            ⋮┆----------------------------------------
+           34┆ - uses: actions/upload-artifact@v4
+                                    
+    app/src/main/AndroidManifest.xml
+    ❯❱ tmp.scan.rules.java.android.security.exported_activity
+          ❰❰ Blocking ❱❱
+          The application exports an activity. Any application on the device can launch the exported activity
+          which may compromise the integrity of your application or its data.  Ensure that any exported      
+          activities do not have privileged access to your application's control plane.                      
+                                                                                                             
+           42┆ <activity
+           43┆     android:name=".MainActivity"
+           44┆     android:exported="true"
+           45┆     android:launchMode="singleTask">
+           46┆     <intent-filter>
+           47┆         <action android:name="android.intent.action.MAIN" />
