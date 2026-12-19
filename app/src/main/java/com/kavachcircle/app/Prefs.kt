@@ -7,14 +7,6 @@ import org.json.JSONObject
 
 data class Guardian(val name: String, val phone: String, val activeAt: Long)
 
-object Phone {
-    /** Last 10 digits, so +91 98xxxxxxxx and 98xxxxxxxx match. */
-    fun norm(raw: String): String {
-        val digits = raw.filter { it.isDigit() }
-        return if (digits.length > 10) digits.takeLast(10) else digits
-    }
-}
-
 object Prefs {
     const val ROLE_VICTIM = "victim"
     const val ROLE_GUARDIAN = "guardian"
@@ -96,21 +88,15 @@ object Prefs {
     fun hasPins(c: Context): Boolean = (p(c).getString("pinReal", "") ?: "").isNotEmpty()
     fun setPins(c: Context, real: String, duress: String) {
         val s = salt(c)
-        p(c).edit().putString("pinReal", Crypto.sha256(s + real)).putString("pinDuress", Crypto.sha256(s + duress)).apply()
+        p(c).edit().putString("pinReal", Pins.hash(s, real)).putString("pinDuress", Pins.hash(s, duress)).apply()
     }
     /** Guardian accounts have one PIN and no duress PIN. */
     fun setPin(c: Context, real: String) {
-        p(c).edit().putString("pinReal", Crypto.sha256(salt(c) + real)).putString("pinDuress", "").apply()
+        p(c).edit().putString("pinReal", Pins.hash(salt(c), real)).putString("pinDuress", "").apply()
     }
     /** 0 = wrong, 1 = real PIN, 2 = duress PIN */
-    fun checkPin(c: Context, pin: String): Int {
-        val h = Crypto.sha256(salt(c) + pin)
-        return when (h) {
-            p(c).getString("pinReal", null) -> 1
-            p(c).getString("pinDuress", null) -> 2
-            else -> 0
-        }
-    }
+    fun checkPin(c: Context, pin: String): Int =
+        Pins.check(salt(c), pin, p(c).getString("pinReal", null), p(c).getString("pinDuress", null))
 
     // ---- payment approval, kept on disk so it survives the call ending or Android closing the app ----
     private const val APPROVAL_TTL_MS = 30L * 60 * 1000

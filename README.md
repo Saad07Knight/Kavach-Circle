@@ -17,26 +17,46 @@ S.P.D is a real Android app for the person you want to protect (for example, Mom
 
 The app's package id (`com.kavachcircle.app`), the repo name and the old `KavachCircle.apk` link are unchanged, so existing installs update in place; the new download name is `SPD.apk`.
 
-Backups: `backup-v3` is the version before the rename to S.P.D; `backup-v1` is the version before the 3D website; `backup-v2` is the version before the login page and new dashboards.
+Backups: each `backup-vN` branch keeps an earlier version, and none of them trigger a build.
+
+| Branch | What it holds |
+|---|---|
+| `backup-v1` | Before the 3D website |
+| `backup-v2` | Before the login page and new dashboards |
+| `backup-v3` | Before the rename to S.P.D |
+| `backup-v4` | Before the new S.P.D logo (app, website, live demo and video) |
 
 ---
 
-## 1. Get a download link for the APK (about 10 minutes, free)
+## 1. Get the APK
 
-This workspace couldn't build the APK itself, so GitHub builds it for you in the cloud.
+The APK is built in the cloud by GitHub Actions, so you don't need Android Studio.
 
-1. Sign in at **github.com** (create a free account if needed).
-2. Click **+ › New repository**. Name it `kavach-circle`, make it **Public**, and click **Create repository**.
-3. On the new repo page, click **uploading an existing file**. Unzip this project on your laptop and drag **everything inside the `kavach-android` folder** into the page. Then click **Commit changes**.
-   - **Check that the `.github` folder was uploaded.** Mac and Windows hide folders that start with a dot, so they often get skipped. If yours is missing: click **Add file › Create new file**, type `.github/workflows/build-apk.yml` as the name, paste in the contents of that file from the zip, and commit.
-4. Open the **Actions** tab. A run called **Build S.P.D APK** starts by itself. Wait about 5 minutes for the green tick.
-5. Your permanent download link is:
+**Download link (always the newest build):**
 
-   ```
-   https://github.com/YOUR-USERNAME/kavach-circle/releases/latest/download/SPD.apk
-   ```
+```
+https://github.com/Saad07Knight/Kavach-Circle/releases/latest/download/SPD.apk
+```
 
-   Open it on both phones. Every new commit rebuilds the app at the same link.
+The old `KavachCircle.apk` name at the same address still works and is the same file.
+
+**How the build works** (`.github/workflows/build-apk.yml`, the **Build S.P.D APK** workflow):
+
+1. Every push to `main` starts a run. You can also start one by hand from **Actions › Build S.P.D APK › Run workflow**. Pushes to other branches, including the `backup-v*` branches, don't build.
+2. It restores the signing key from repository secrets, runs `gradle assembleRelease` with Java 17 and Gradle 8.9, and checks the APK's signature. A run takes about 5 minutes. If the signing secrets are missing, the run stops before publishing anything.
+3. It replaces the GitHub release tagged `app` with the new `SPD.apk` and `KavachCircle.apk`, and marks it as the latest release, so the link above always points at the newest build. The APK is also attached to the run as the `SPD-apk` artifact.
+4. Every build is signed with the same private release key (see [Release signing](#release-signing)), so each new APK installs over the last one without uninstalling. Builds from before the switch were signed with an old demo key: phones that have one must uninstall it once.
+
+**Making your own copy:** fork the repo, open the fork's **Actions** tab and enable workflows, add your own signing secrets (see [Release signing](#release-signing)), then push to `main` or click **Run workflow**. Your link becomes `https://github.com/YOUR-USERNAME/Kavach-Circle/releases/latest/download/SPD.apk`.
+
+**Building locally:** clone the repo and open the repo root in Android Studio (File › Open), let Gradle sync, then use Build › Build APK(s). From a terminal with Java 17 and Gradle 8.9 installed, run `gradle assembleDebug` in the repo root; the APK lands in `app/build/outputs/apk/debug/app-debug.apk`. Debug builds use your machine's own Android debug key.
+
+**Repo layout:**
+
+- `app/`: the Android app (Kotlin, min Android 8, package `com.kavachcircle.app`)
+- `build.gradle.kts`, `settings.gradle.kts`, `gradle.properties`: the Gradle project at the repo root
+- `.github/workflows/build-apk.yml`: the cloud build described above
+- `index.html`: the project website; `app.html`: the in-browser live demo; `SPD_Demo.mp4`: the 2-minute video; `logo.png`: the logo (`.nojekyll` lets GitHub Pages serve these files as they are)
 
 ### Release signing
 
@@ -58,8 +78,6 @@ The workflow builds a signed **release** APK. The signing key is never committed
 4. Re-run **Build S.P.D APK** from the **Actions** tab. If a secret is missing, the run stops with an error and the download link is left as it was.
 
 Never commit the `.keystore` file; `.gitignore` blocks it. To build a signed release on your own machine, set `SIGNING_STORE_FILE` (the keystore path) and the three other `SIGNING_*` variables, then run `gradle assembleRelease`.
-
-**Using Android Studio instead:** choose File › Open, pick the `kavach-android` folder, let it sync, then use Build › Build APK(s).
 
 ---
 
@@ -97,7 +115,11 @@ Install the same APK, choose **I'm a guardian**, and enter the protected person'
 
 ## 4. Demo script for the judges (about 3 minutes)
 
-**Demo mode** is on by default. In demo mode the pause screen appears after a **1-minute** call instead of 30.
+**Demo mode is on by default** on a fresh install, so the app is ready for this demo straight away. You can see and change it from the **Demo mode** tile on the home screen, or in Settings. With demo mode on:
+
+- the pause screen appears after a **1-minute** call instead of 30 minutes,
+- "continue without approval" unlocks after **30 seconds** instead of 2 minutes,
+- every guardian you add is active at once, with no 24-hour wait.
 
 1. From a third phone, video-call the protected phone on WhatsApp. Play the "CBI officer".
 2. After 1 minute, the caller says "open Google Pay". When the protected phone opens Google Pay, **S.P.D's pause screen covers it**.
