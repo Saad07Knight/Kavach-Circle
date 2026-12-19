@@ -12,6 +12,9 @@ import android.os.SystemClock
  *  2. A payment or banking app was opened during that call
  *  3. A bank OTP or debit SMS arrived during that call
  * Signals 1 + 2 show the pause screen over the payment app. All three send an SMS alert to the guardians.
+ *
+ * Wave 2 adds a [Risk] score built up over several hours on top of the fixed rule, the daily "all OK"
+ * message, and an entry in the signed evidence log for everything S.P.D sees and does.
  */
 object Engine {
     val PAYMENT_APPS: Map<String, String> = mapOf(
@@ -60,6 +63,17 @@ object Engine {
     @Volatile var shareDuringCall = false
     @Volatile var lastApp = ""
     @Volatile private var lastFg = ""
+    /** Payment app in front on the previous tick, so each opening is counted once for the risk score. */
+    @Volatile private var lastPayFg = ""
+    /** Tamper-proof time until which the risk-score pause stays away after the person continued past it. */
+    @Volatile private var riskPauseQuietUntil = 0L
+    @Volatile var riskPause = false
+
+    private const val RISK_ALERT_GAP_MS = 2L * 60 * 60 * 1000
+    private const val RISK_QUIET_MS = 10L * 60 * 1000
+
+    /** The current risk score (0–100), counting the call running now. */
+    fun riskScore(c: Context): Int = Risk.score(Prefs.riskEvents(c), Prefs.now(c), if (onCall()) minutes() else null)
 
     fun onCall(): Boolean = callStart != 0L
     /** Call times use elapsedRealtime(), which changing the phone's clock does not move. */
@@ -104,19 +118,33 @@ object Engine {
 
     fun tick(c: Context) {
         if (Prefs.role(c) != Prefs.ROLE_VICTIM || !Prefs.enabled(c)) return
-        Prefs.now(c) // keeps the tamper-proof clock moving
+        val mono = Prefs.now(c) // keeps the tamper-proof clock moving
         val now = SystemClock.elapsedRealtime()
         if (inCall(c)) {
             if (callStart == 0L) {
                 callStart = now
                 resetCall()
                 Prefs.clearApproval(c)
+                Prefs.addRisk(c, Risk.Kind.CALL_STARTED)
+                EvidenceLog.add(c, "CALL_STARTED", "A call started")
             }
             lastInCall = now
         } else if (callStart != 0L && now - lastInCall > 20_000) {
+            val mins = ((lastInCall - callStart) / 60000.0)
+            Prefs.addRisk(c, Risk.Kind.CALL_ENDED, mins.toInt())
+            EvidenceLog.add(c, "CALL_ENDED", "Call ended after about ${mins.toInt()} min")
             callStart = 0L
             resetCall()
         }
+
+        // Daily "all OK" message: if it stops, guardians know protection is off.
+        if (DailyCheck.due(Prefs.dailySentAt(c), mono, Prefs.demo(c)) && Prefs.activeGuardians(c).isNotEmpty()) {
+            Prefs.setDailySentAt(c, mono)
+            val n = Prefs.activeGuardians(c).size
+            Messenger.toGuardians(c, "DAILY_OK", target = "$n guardian${if (n == 1) "" else "s"} active, risk level ${Risk.level(riskScore(c))}.")
+        }
+
+        if (Prefs.approvalState(c) == APPROVAL_WAITING) Approvals.refresh(c)
 
         val fg = foreground(c)
         val app = PAYMENT_APPS[fg]
@@ -126,6 +154,7 @@ object Engine {
         if (onCall() && remote != null) {
             if (!remoteDuringCall) {
                 remoteDuringCall = true
+                Prefs.addRisk(c, Risk.Kind.REMOTE_APP)
                 Messenger.toGuardians(c, "REMOTE", minutes().toInt(), remote)
                 Notify.info(c, "S.P.D alerted your family", "You opened $remote during a call. Scammers use it to control your phone.")
             }
@@ -138,19 +167,44 @@ object Engine {
         if (onCall() && share != null) {
             if (!shareDuringCall) {
                 shareDuringCall = true
+                Prefs.addRisk(c, Risk.Kind.SCREEN_SHARE)
                 Messenger.toGuardians(c, "SHARE", minutes().toInt(), share)
                 Notify.info(c, "S.P.D alerted your family", "Your screen is being shared in $share during a call.")
             }
             if (!remoteCleared && !InterventionActivity.visible) InterventionActivity.launch(c, share, 2)
         }
+        val newlyOpened = app != null && fg != lastPayFg
+        lastPayFg = if (app != null) fg else ""
         if (onCall() && app != null) {
+            if (!paymentDuringCall) EvidenceLog.add(c, "PAYMENT_APP", "$app opened during a ${minutes().toInt()}-min call")
+            if (newlyOpened) Prefs.addRisk(c, Risk.Kind.PAYMENT_IN_CALL)
             paymentDuringCall = true
+            lastApp = app
+        } else if (app != null && newlyOpened && Risk.justAfterCall(Prefs.riskEvents(c), mono)) {
+            Prefs.addRisk(c, Risk.Kind.PAYMENT_AFTER_CALL)
+            EvidenceLog.add(c, "PAYMENT_APP", "$app opened soon after a long call")
             lastApp = app
         }
         val longCall = ScamRule.isLongCall(onCall(), minutes(), Prefs.thresholdMinutes(c))
 
         if (ScamRule.shouldPause(longCall, app != null, pauseCleared, InterventionActivity.visible)) {
+            EvidenceLog.add(c, "PAUSED", "Pause screen shown over $app (long call)")
             InterventionActivity.launch(c, app!!)
+        }
+
+        // Risk built up over the last few hours: catches short calls, call-backs and paying right after a call.
+        val score = riskScore(c)
+        if (app != null && score >= Risk.PAUSE_AT && !InterventionActivity.visible && mono >= riskPauseQuietUntil &&
+            !(onCall() && pauseCleared)) {
+            riskPause = true
+            EvidenceLog.add(c, "PAUSED", "Pause screen shown over $app (risk score $score)")
+            InterventionActivity.launch(c, app)
+        }
+        val lastRiskAlert = Prefs.riskAlertAt(c)
+        if (score >= Risk.ALERT_AT && (lastRiskAlert < 0 || mono - lastRiskAlert >= RISK_ALERT_GAP_MS || mono < lastRiskAlert) && !alertSent) {
+            Prefs.setRiskAlertAt(c, mono)
+            Messenger.toGuardians(c, "RISK", target = "risk score $score of 100")
+            Notify.info(c, "S.P.D alerted your family", "Calls and payment activity over the last few hours look like a scam pattern.")
         }
         if (ScamRule.shouldAlert(longCall, paymentDuringCall, otpDuringCall, alertSent)) {
             alertSent = true
@@ -162,7 +216,17 @@ object Engine {
         }
     }
 
+    /** The person continued past a risk-score pause: leave them alone for 10 minutes. */
+    fun riskPauseCleared(c: Context) {
+        riskPause = false
+        riskPauseQuietUntil = Prefs.now(c) + RISK_QUIET_MS
+    }
+
     fun onOtp(c: Context) {
+        if (Prefs.role(c) == Prefs.ROLE_VICTIM && Prefs.enabled(c) &&
+            (onCall() || inCall(c) || Risk.justAfterCall(Prefs.riskEvents(c), Prefs.now(c)))) {
+            Prefs.addRisk(c, Risk.Kind.OTP)
+        }
         if (onCall() || inCall(c)) {
             otpDuringCall = true
             tick(c)
@@ -170,6 +234,7 @@ object Engine {
     }
 
     fun onApproval(c: Context, yes: Boolean, who: String) {
+        if (Prefs.approvalState(c) != APPROVAL_WAITING) return
         Prefs.setApprovalResult(c, yes, who)
         Notify.info(c, if (yes) "$who approved the payment" else "$who said do not pay",
             if (yes) "You can continue to the payment." else "Do not pay. Hang up the call.")

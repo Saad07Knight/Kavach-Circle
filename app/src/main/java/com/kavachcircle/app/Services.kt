@@ -155,11 +155,9 @@ class SmsReceiver : BroadcastReceiver() {
 
 class BootReceiver : BroadcastReceiver() {
     override fun onReceive(c: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED &&
-            Prefs.role(c) == Prefs.ROLE_VICTIM && Prefs.enabled(c)
-        ) {
-            MonitorService.start(c)
-        }
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED) return
+        if (Prefs.role(c) == Prefs.ROLE_VICTIM && Prefs.enabled(c)) MonitorService.start(c)
+        if (Prefs.role(c) == Prefs.ROLE_GUARDIAN) GuardianSide.scheduleCheckins(c)
     }
 }
 

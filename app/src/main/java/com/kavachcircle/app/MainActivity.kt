@@ -34,6 +34,9 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.widget.PopupMenu
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.journeyapps.barcodescanner.ScanContract
+import com.journeyapps.barcodescanner.ScanOptions
+import android.widget.ImageView
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -75,6 +78,10 @@ class MainActivity : AppCompatActivity() {
 
     private val permReq = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { build(false) }
 
+    /** The guardian whose QR code is being scanned for in-person pairing. */
+    private var pairingPhone = ""
+    private val scanQr = registerForActivityResult(ScanContract()) { r -> r.contents?.let { onPairingScanned(it) } }
+
     private val liveLoop = object : Runnable {
         override fun run() {
             live?.text = liveText()
@@ -103,6 +110,8 @@ class MainActivity : AppCompatActivity() {
         }
         scroll = ScrollView(this).apply { setBackgroundColor(Ui.BG); addView(root) }
         setContentView(scroll)
+        Prefs.migrate(this) // seal any data an older version left unencrypted
+        if (Prefs.role(this) == Prefs.ROLE_GUARDIAN) GuardianSide.scheduleCheckins(this)
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
@@ -187,6 +196,8 @@ class MainActivity : AppCompatActivity() {
             "shield" -> if (isVictim()) shieldPage() else guardianHome()
             "settings" -> if (isVictim()) settingsPage() else guardianHome()
             "person" -> if (isVictim()) victimHome() else personPage()
+            "pair" -> if (isVictim()) victimHome() else pairPage()
+            "evidence" -> if (isVictim()) evidencePage() else guardianHome()
             else -> if (isVictim()) victimHome() else guardianHome()
         }
     }
@@ -542,6 +553,7 @@ class MainActivity : AppCompatActivity() {
             Ui.tile(this, R.drawable.ic_lock, "PIN and duress PIN", "Change your PINs", Ui.CYAN) { nav("pins") },
             Ui.tile(this, R.drawable.ic_check, "Permissions", if (missing == 0) "All granted" else "$missing still needed", if (missing == 0) Ui.GREEN else Ui.AMBER) { nav("perms") },
             Ui.tile(this, R.drawable.ic_msg, "Test alert", "Send a test SMS", Ui.CYAN) { testSms() },
+            Ui.tile(this, R.drawable.ic_shield, "Evidence and 1930", "Signed record for the bank", Ui.CYAN) { nav("evidence") },
             if (Prefs.demoAllowed) Ui.tile(this, R.drawable.ic_clock, "Demo mode", if (Prefs.demo(this)) "On: 1-minute calls" else "Off: 30-minute calls", if (Prefs.demo(this)) Ui.AMBER else Ui.CYAN) { nav("settings") }
             else Ui.tile(this, R.drawable.ic_clock, "Settings", "Log out or reset", Ui.CYAN) { nav("settings") },
             Ui.tile(this, R.drawable.ic_info, "How it works", "The rule in plain words", Ui.CYAN) { nav("how") },
@@ -574,7 +586,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun guardiansPage() {
         topBar("Guardians", true)
-        add(Ui.text(this, "Family members who get an SMS if a call looks like a scam. They do not need the app. Each one must reply JOIN to agree, and starts 24 hours after being added. Removing a guardian needs another guardian's YES.", 14f, Ui.MUTED).apply {
+        add(Ui.text(this, "Family members who get an SMS if a call looks like a scam. They do not need the app. Each one must reply JOIN to agree, and starts 24 hours after being added. Removing a guardian needs another guardian's YES.\n\n" +
+            "Guardians with the S.P.D app can pair in person: scan the QR code on their phone. Payments of ${Money.format(Quorum.LARGE_PAISE)} or more need fingerprint approvals from two paired guardians.", 14f, Ui.MUTED).apply {
             setPadding(0, Ui.dp(this@MainActivity, 12), 0, 0)
         })
         val gs = Prefs.guardians(this)
@@ -585,7 +598,7 @@ class MainActivity : AppCompatActivity() {
                 !g.joined -> " · waiting for them to reply JOIN"
                 left > 0 -> " · active in ${(left + 3_599_999) / 3_600_000} h"
                 else -> ""
-            }
+            } + if (g.paired) "\nPaired · safety code ${Pairing.safetyCode(g.publicKey)}" else "\nNot paired: SMS approvals for small payments only"
             val c = Ui.card(this, if (pending) Ui.AMBER else Ui.LINE)
             val r = Ui.row(this, 0)
             r.addView(Ui.avatar(this, g.name.take(1).uppercase().ifBlank { "G" }, if (pending) Ui.AMBER else Ui.CYAN))
@@ -595,6 +608,8 @@ class MainActivity : AppCompatActivity() {
             r.addView(t)
             r.addView(Ui.small(this, "Remove") { removeGuardianDialog(g) })
             c.addView(r)
+            if (g.joined) c.addView(Ui.small(this, if (g.paired) "Pair a new phone by QR" else "Pair in person by QR", Ui.CYAN) { startPairing(g) })
+            if (g.paired) c.addView(Ui.small(this, "Lost their phone? Unpair") { unpairDialog(g) })
             if (!g.joined) c.addView(Ui.small(this, "Resend invite") {
                 Prefs.ensureJoinCode(this, g.phone)?.let { Messenger.sms(this, it.phone, Messenger.text(this, "ADDED", code = it.joinCode)) }
                 toast("Invite sent again to ${g.name}")
@@ -709,6 +724,19 @@ class MainActivity : AppCompatActivity() {
         Ui.tilt(hero)
         add(hero)
 
+        if (linked) {
+            val last = Prefs.lastCheckIn(this)
+            val late = GuardianSide.overdue(this)
+            val ck = Ui.card(this, if (late) Ui.RED else Ui.LINE)
+            ck.addView(Ui.text(this, if (late) "No daily check-in from $who" else "Daily check-in", 15f, if (late) Ui.RED else Ui.INK, true))
+            ck.addView(Ui.text(this, when {
+                last == 0L -> "S.P.D on $who's phone sends an all-OK SMS once a day. None received yet."
+                late -> "The last all-OK message was ${(System.currentTimeMillis() - last) / 3_600_000} hours ago. S.P.D may have been switched off. Call $who."
+                else -> "Last all-OK message ${SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()).format(Date(last))}."
+            }, 13f, Ui.MUTED))
+            add(ck)
+        }
+
         add(Ui.text(this, "Recent alerts", 16f, Ui.INK, true).apply { setPadding(0, Ui.dp(this@MainActivity, 18), 0, 0) })
         val alerts = Prefs.alerts(this)
         if (alerts.isEmpty()) {
@@ -720,7 +748,7 @@ class MainActivity : AppCompatActivity() {
         alerts.take(8).forEach { a ->
             val color = when (a.second) {
                 "DURESS", "TAMPER" -> Ui.RED
-                "ALERT", "HELP", "APPROVE_REQ" -> Ui.AMBER
+                "ALERT", "HELP", "APPROVE_REQ", "PAY_REQ", "RISK" -> Ui.AMBER
                 else -> Ui.LINE
             }
             val c = Ui.card(this, color)
@@ -739,6 +767,7 @@ class MainActivity : AppCompatActivity() {
         val missing = guardianPerms().count { !it.granted() }
         grid(listOf(
             Ui.tile(this, R.drawable.ic_users, "Person I protect", if (linked) who else "Not added yet", if (linked) Ui.CYAN else Ui.AMBER) { nav("person") },
+            Ui.tile(this, R.drawable.ic_lock, "Pair in person", if (Prefs.guardianPaired(this)) "Paired: fingerprint approvals" else "Show my QR code", if (Prefs.guardianPaired(this)) Ui.GREEN else Ui.AMBER) { nav("pair") },
             Ui.tile(this, R.drawable.ic_check, "Permissions", if (missing == 0) "All granted" else "$missing still needed", if (missing == 0) Ui.GREEN else Ui.AMBER) { nav("perms") },
             Ui.tile(this, R.drawable.ic_info, "How it works", "What each alert means", Ui.CYAN) { nav("how") },
             Ui.tile(this, R.drawable.ic_user, "Profile", "Your account", Ui.CYAN) { nav("profile") }
@@ -760,6 +789,84 @@ class MainActivity : AppCompatActivity() {
             else { Prefs.setVictim(this, n.text.toString(), ph.text.toString()); toast("Saved"); nav("home") }
         })
         add(c)
+    }
+
+    /**
+     * Guardian: makes the fingerprint-locked approval key and shows it as a QR code for the protected
+     * person to scan, in person. The key itself never leaves this phone's secure hardware.
+     */
+    private fun pairPage() {
+        topBar("Pair in person", true)
+        val who = Prefs.victimName(this).ifBlank { "the person you protect" }
+        if (!Prefs.guardianPaired(this)) {
+            val c = Ui.card(this, Ui.AMBER)
+            c.addView(Ui.text(this, "Approve big payments with your fingerprint", 17f, Ui.INK, true))
+            c.addView(Ui.text(this, "Sit with $who. S.P.D makes a key on this phone that only your fingerprint can unlock, and shows it as a QR code. $who scans it from their Guardians page. " +
+                "After that, an approval from you is signed by this phone for the exact amount and payee, so nobody can fake it by SMS.", 13f, Ui.MUTED))
+            c.addView(Ui.button(this, "Create my key and show the QR", Ui.CYAN, Ui.DARK) {
+                when {
+                    Prefs.phone(this).length != 10 -> toast("Add your mobile number in Profile first")
+                    !GuardianSide.canUseFingerprint(this) -> toast("Set up a fingerprint (or strong face unlock) in this phone's Settings first")
+                    else -> try {
+                        Keys.createApproveKey()
+                        Prefs.setGuardianPaired(this, true)
+                        build(false)
+                    } catch (e: Exception) { toast("This phone could not make a fingerprint-locked key") }
+                }
+            })
+            add(c)
+            return
+        }
+        val text = GuardianSide.pairingText(this)
+        val c = Ui.card(this, Ui.CYAN)
+        c.addView(Ui.text(this, "Let $who scan this", 17f, Ui.INK, true))
+        val img = ImageView(this).apply {
+            setImageBitmap(GuardianSide.qr(text, 600))
+            layoutParams = LinearLayout.LayoutParams(Ui.dp(this@MainActivity, 260), Ui.dp(this@MainActivity, 260)).apply {
+                gravity = Gravity.CENTER_HORIZONTAL; topMargin = Ui.dp(this@MainActivity, 12)
+            }
+        }
+        c.addView(img)
+        c.addView(centerText(Ui.text(this, "Safety code  ${Pairing.safetyCode(Keys.publicKey(Keys.APPROVE))}", 20f, Ui.CYAN, true)))
+        c.addView(Ui.text(this, "Check that $who's phone shows the same safety code. Never send a photo of this QR code to anyone: pairing only counts in person.", 13f, Ui.MUTED))
+        add(c)
+        add(Ui.button(this, "Make a new key (old approvals stop working)") {
+            AlertDialog.Builder(this).setTitle("Make a new key?")
+                .setMessage("$who will need to scan your new QR code, and you will wait 24 hours again before you can approve.")
+                .setPositiveButton("Make new key") { _, _ ->
+                    try { Keys.createApproveKey(); build(false) } catch (e: Exception) { toast("Could not make a key") }
+                }
+                .setNegativeButton("Cancel", null).show()
+        })
+    }
+
+    /** Protected person: the signed evidence log, ready to share with the bank or the 1930 helpline. */
+    private fun evidencePage() {
+        topBar("Evidence and 1930", true)
+        val chain = Prefs.evidence(this)
+        val ok = EvidenceLog.verify(this)
+        val c = Ui.card(this, if (ok) Ui.GREEN else Ui.RED)
+        c.addView(Ui.text(this, if (ok) "Record intact · ${chain.size} entries" else "Record failed its check", 17f, if (ok) Ui.GREEN else Ui.RED, true))
+        c.addView(Ui.text(this, "S.P.D writes down what it saw and did: calls starting and ending, payment apps, pauses, alerts and every guardian's answer. " +
+            "Each line is signed by a key in this phone's secure hardware and linked to the one before, so nobody can change or remove a line afterwards. " +
+            "It never records what was said, your messages or OTPs.", 13f, Ui.MUTED))
+        add(c)
+        val h = Ui.card(this, Ui.AMBER)
+        h.addView(Ui.text(this, "Lost money to a scam?", 17f, Ui.AMBER, true))
+        h.addView(Ui.text(this, "Call 1930 straight away, within the first hours if you can, while the money can still be stopped. Then call your bank and ask them to block the transfer. Share this record with both.", 13f, Ui.MUTED))
+        h.addView(Ui.button(this, "Call 1930 (cyber fraud helpline)", Ui.RED, Ui.DARK) { open(Intent(Intent.ACTION_DIAL, Uri.parse("tel:1930"))) })
+        h.addView(Ui.button(this, "Share the signed record", Ui.CYAN, Ui.DARK) {
+            open(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                .putExtra(Intent.EXTRA_SUBJECT, "S.P.D evidence report").putExtra(Intent.EXTRA_TEXT, EvidenceLog.report(this)), "Share evidence"))
+        })
+        add(h)
+        val fmt = SimpleDateFormat("d MMM, h:mm a", Locale.getDefault())
+        chain.takeLast(15).reversed().forEach { e ->
+            add(Ui.card(this).apply {
+                addView(Ui.text(this@MainActivity, "${fmt.format(Date(e.wall))} · ${e.type}", 13f, Ui.INK, true))
+                addView(Ui.text(this@MainActivity, e.detail, 12f, Ui.MUTED))
+            })
+        }
     }
 
     // ------------------------------------------------------------------ shared pages
@@ -802,12 +909,14 @@ class MainActivity : AppCompatActivity() {
         val steps = if (isVictim()) listOf(
             "S.P.D watches three signals" to "A call running 30 minutes or more, a payment or bank app opened during it, and a bank OTP arriving.",
             "It pauses the payment" to "When you open a payment app during a long call, a pause screen appears on top. You can call your family or ask them to approve.",
-            "Your family decides with you" to "Guardians get an SMS and reply YES or NO with their own 6-digit code. Only replies from saved guardians, with the right code, count. After a long call, a payment app and a bank OTP together, you cannot skip the pause without a YES.",
+            "Your family decides with you" to "You type the amount and who you are paying. Guardians reply YES or NO with their own code, or with their fingerprint in the S.P.D app. A YES counts only after they have called you. Payments of ${Money.format(Quorum.LARGE_PAISE)} or more need fingerprint approvals from two paired guardians, and any NO blocks the payment.",
+            "It watches over hours, not one call" to "Several short calls, calling back, or paying right after a call add up to a risk score, and S.P.D pauses you before you pay.",
             "Screen sharing sets it off at once" to "If your screen is shared in a video call, or a remote-control app opens during a call, S.P.D stops you and alerts your family.",
             "A duress PIN for the worst case" to "Forced to switch S.P.D off? Enter the duress PIN. It looks off, stays on, and tells your family."
         ) else listOf(
             "COERCION ALERT" to "A long call, a payment app and a bank OTP happened together. Call them straight away.",
-            "Payment approval needed" to "They want to pay during a long call. Reply NO and your code unless you know exactly who they are paying. S.P.D never sends links: an SMS with a link is fake.",
+            "Payment approval needed" to "They want to pay during a long call. Call them first: your YES only counts after that call. Big payments need your fingerprint in this app. Block it unless you know exactly who they are paying. S.P.D never sends links: an SMS with a link is fake.",
+            "Daily check-in" to "Their phone sends an all-OK SMS once a day. If it stops, S.P.D may have been switched off: call them.",
             "Screen sharing or remote control" to "A scammer may be watching their phone. Call them and tell them to hang up.",
             "DURESS PIN USED" to "Someone is forcing them to switch S.P.D off. Call them, and consider calling 1930 or the police.",
             "S.P.D is being removed" to "Someone is taking protection off their phone. Check in with them."
@@ -864,6 +973,8 @@ class MainActivity : AppCompatActivity() {
             Perm("Notification access: spot screen sharing in WhatsApp and other video calls", { notifAccess() },
                 { open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }),
             callPerm(),
+            Perm("Call log: count a guardian's YES only after they have called you", { granted(Manifest.permission.READ_CALL_LOG) },
+                { permReq.launch(arrayOf(Manifest.permission.READ_CALL_LOG)) }),
             notifPerm(),
             Perm("Tamper alarm: tell family if someone tries to remove S.P.D", { dpm.isAdminActive(admin) }, {
                 open(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
@@ -1082,6 +1193,66 @@ class MainActivity : AppCompatActivity() {
         pin = ""
         suRole = Prefs.ROLE_VICTIM
         nav("welcome")
+    }
+
+    private fun startPairing(g: Guardian) {
+        pairingPhone = g.phone
+        scanQr.launch(ScanOptions()
+            .setDesiredBarcodeFormats(ScanOptions.QR_CODE)
+            .setPrompt("Scan the QR code on ${g.name}'s phone")
+            .setBeepEnabled(false)
+            .setOrientationLocked(false))
+    }
+
+    /** Checks the scanned card belongs to this guardian, shows the safety code, and saves the key once both people agree. */
+    private fun onPairingScanned(text: String) {
+        val g = Prefs.guardianByPhone(this, pairingPhone) ?: return
+        val card = when (val r = Pairing.decode(text)) {
+            is Pairing.Result.Ok -> r.card
+            Pairing.Result.NotSpd -> { toast("That is not an S.P.D pairing code. Never scan codes someone sends you."); return }
+            Pairing.Result.BadKey, Pairing.Result.BadPhone -> { toast("That pairing code is damaged. Ask ${g.name} to show it again."); return }
+        }
+        if (!Pairing.matches(card, g.phone)) {
+            toast("That code is for ${card.phone}, not ${g.name} (${g.phone}). Pairing refused.")
+            return
+        }
+        val code = Pairing.safetyCode(card.publicKey)
+        val rekey = Pairing.rekeyResetsWait(g.publicKey, card.publicKey)
+        AlertDialog.Builder(this).setTitle("Pair with ${g.name}?")
+            .setMessage("Safety code: $code\n\nCheck that ${g.name}'s phone shows the same code." +
+                if (rekey) "\n\nThis replaces ${g.name}'s old key, so they wait 24 hours again before they can approve." else "")
+            .setPositiveButton("Codes match, pair") { _, _ ->
+                askPin("Enter your PIN to pair ${g.name}") { r ->
+                    when (r) {
+                        1 -> {
+                            Prefs.pairGuardian(this, g.phone, card.publicKey)
+                            EvidenceLog.add(this, "PAIRED", "${g.name} paired in person, safety code $code" + if (rekey) ", replacing an old key" else "")
+                            Messenger.sms(this, g.phone, Messenger.text(this, "PAIRED", target = code))
+                            if (rekey) Messenger.toGuardians(this, "NEW_GUARDIAN", target = "${g.name} (${g.phone}) with a new phone")
+                            toast("${g.name} is paired")
+                            build(false)
+                        }
+                        2 -> duressOff()
+                        else -> toast("Wrong PIN")
+                    }
+                }
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun unpairDialog(g: Guardian) {
+        askPin("Enter your PIN to unpair ${g.name}'s phone") { r ->
+            when (r) {
+                1 -> {
+                    Prefs.unpairGuardian(this, g.phone)
+                    EvidenceLog.add(this, "UNPAIRED", "${g.name}'s phone key was removed")
+                    toast("${g.name}'s old phone can no longer approve. Pair their new phone in person.")
+                    build(false)
+                }
+                2 -> duressOff()
+                else -> toast("Wrong PIN")
+            }
+        }
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()

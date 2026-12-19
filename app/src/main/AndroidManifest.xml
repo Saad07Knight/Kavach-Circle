@@ -7,6 +7,11 @@
     <uses-permission android:name="android.permission.SEND_SMS" />
     <!-- One-tap call to family / guardian auto-call -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
+    <!-- A guardian's YES counts only after they have called: checks the call log for a call with that guardian (Wave 2) -->
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <!-- Guardian app: unlock the approval key with a fingerprint; scan a guardian's pairing QR code in person -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
+    <uses-permission android:name="android.permission.CAMERA" />
     <!-- See which app is in front (payment app opened during a call) -->
     <uses-permission
         android:name="android.permission.PACKAGE_USAGE_STATS"
@@ -24,6 +29,7 @@
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS" />
 
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <queries>
         <package android:name="com.google.android.apps.nbu.paisa.user" />
@@ -99,6 +105,17 @@
         <receiver
             android:name=".SmsSentReceiver"
             android:exported="false" />
+
+        <!-- Guardian phone: warns if the daily all-OK SMS stops coming -->
+        <receiver
+            android:name=".CheckinReceiver"
+            android:exported="false" />
+
+        <!-- QR scanner for in-person pairing, allowed to turn with the phone -->
+        <activity
+            android:name="com.journeyapps.barcodescanner.CaptureActivity"
+            android:screenOrientation="fullSensor"
+            tools:replace="screenOrientation" />
 
         <receiver
             android:name=".BootReceiver"

@@ -16,6 +16,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.activity.OnBackPressedCallback
+import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 
@@ -99,6 +100,14 @@ class InterventionActivity : AppCompatActivity() {
                 "You are on a call and just opened $app.\n\n" +
                     "$app lets another person see and control your phone, including your bank apps and OTPs. " +
                     "No bank, police officer or company will ever ask you to install it on a call. Your family has been told.", 16f))
+        } else if (!Engine.onCall() || Engine.minutes() < Prefs.thresholdMinutes(this)) {
+            // Opened by the risk score rather than the 30-minute rule.
+            root.addView(Ui.title(this, "Pause before you pay", Ui.AMBER))
+            root.addView(Ui.text(this,
+                "Your calls and payment activity over the last few hours look like a scam pattern: several calls, " +
+                    "a payment app opened during or just after one, or a bank OTP.\n\n" +
+                    "Scammers keep calls short, hang up and call back, or ask you to pay after the call. " +
+                    "Real CBI, police, customs or RBI officers never ask you to pay or move money.", 16f))
         } else {
             root.addView(Ui.title(this, "Pause before you pay", Ui.AMBER))
             root.addView(Ui.text(this,
@@ -168,7 +177,7 @@ class InterventionActivity : AppCompatActivity() {
         val by = Prefs.approverName(this).ifBlank { "Your family" }
         when (if (remote) Engine.APPROVAL_NONE else Prefs.approvalState(this)) {
             Engine.APPROVAL_WAITING -> {
-                status.text = "Waiting for your family to reply YES or NO by SMS…"
+                status.text = Approvals.waitingText(this).ifBlank { "Waiting for your family to reply YES or NO…" }
                 status.setTextColor(Ui.CYAN)
                 askBtn.isEnabled = false
             }
@@ -217,13 +226,38 @@ class InterventionActivity : AppCompatActivity() {
         try { startActivity(i) } catch (e: Exception) { }
     }
 
+    /**
+     * The person types how much and to whom. Each guardian's approval is tied to exactly these, so a YES
+     * cannot be reused for a different amount or a different account.
+     */
     private fun askApproval() {
-        if (!Messenger.requestApproval(this, Engine.minutes().toInt(), app)) {
-            status.text = "No guardian is active yet. A new guardian must reply JOIN and wait 24 hours."
-            status.setTextColor(Ui.RED)
-            return
+        val amount = Ui.edit(this, "How much? e.g. 5000", android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL)
+        val payee = Ui.edit(this, "To whom? UPI ID or name, e.g. ramesh@okbank")
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@InterventionActivity, 20), Ui.dp(this@InterventionActivity, 8), Ui.dp(this@InterventionActivity, 20), 0)
+            addView(Ui.text(this@InterventionActivity, "Type exactly what the caller asked you to pay. Your family approves only this amount to this account.", 13f, Ui.MUTED))
+            addView(amount); addView(payee)
         }
-        update()
+        AlertDialog.Builder(this).setTitle("Ask my family").setView(box)
+            .setPositiveButton("Send") { _, _ ->
+                val paise = Money.parse(amount.text.toString())
+                val to = Payment.cleanPayee(payee.text.toString())
+                if (paise == null || to.isEmpty()) { showProblem("Enter the amount and who you are paying."); return@setPositiveButton }
+                when (val r = Approvals.request(this, paise, to, app, Engine.minutes().toInt())) {
+                    Approvals.Start.NoGuardians -> showProblem("No guardian is active yet. A new guardian must reply JOIN and wait 24 hours.")
+                    is Approvals.Start.NeedPaired -> showProblem(
+                        "Payments of ${Money.format(Quorum.LARGE_PAISE)} or more need ${r.needed} guardians with the S.P.D app paired by QR code. " +
+                            "You have ${r.paired}. Do not pay now. Call your family.")
+                    is Approvals.Start.Sent -> update()
+                }
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun showProblem(msg: String) {
+        status.text = msg
+        status.setTextColor(Ui.RED)
     }
 
     private fun continueAnyway() {
@@ -235,6 +269,9 @@ class InterventionActivity : AppCompatActivity() {
             Engine.remoteCleared = true
         } else {
             Engine.pauseCleared = true
+            if (Engine.riskPause) Engine.riskPauseCleared(this)
+            EvidenceLog.add(this, if (Prefs.approvalState(this) == Engine.APPROVAL_YES) "CONTINUED_APPROVED" else "CONTINUED_WITHOUT_APPROVAL",
+                "Person continued to $app")
             Prefs.clearApproval(this)
         }
         finish()
