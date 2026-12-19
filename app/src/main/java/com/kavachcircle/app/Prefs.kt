@@ -35,6 +35,11 @@ object Prefs {
     /** Writes a sealed string. */
     private fun SharedPreferences.Editor.ps(key: String, value: String): SharedPreferences.Editor = putString(key, SecureStore.seal(value))
 
+    /** Keys whose change should redraw an open screen (see MainActivity). */
+    val LIVE_KEYS = setOf("guardians", "alerts", "lastCheckIn", "enabled", "fakeOff", "evidence", "victimName", "victimPhone")
+    fun listen(c: Context, l: SharedPreferences.OnSharedPreferenceChangeListener) = p(c).registerOnSharedPreferenceChangeListener(l)
+    fun unlisten(c: Context, l: SharedPreferences.OnSharedPreferenceChangeListener) = p(c).unregisterOnSharedPreferenceChangeListener(l)
+
     /** Seals values left in plain text by an older version. */
     fun migrate(c: Context) = SecureStore.migrate(c, p(c), SEALED)
 

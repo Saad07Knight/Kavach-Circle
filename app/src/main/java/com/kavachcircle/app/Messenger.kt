@@ -30,6 +30,10 @@ object Messenger {
     private val nextId = AtomicInteger(SecureRandom().nextInt(1 shl 20) * 16)
     private val retried = HashSet<Int>()
 
+    /** Tests see each SMS that passed the limiter here (number, text). Unused in the app. */
+    @androidx.annotation.VisibleForTesting
+    @Volatile var sentForTest: ((String, String) -> Unit)? = null
+
     /**
      * Sends one SMS if [SmsLimiter] allows it. Returns false if it was held back by the limit.
      * Failed sends are retried by [SmsSentReceiver].
@@ -42,6 +46,7 @@ object Messenger {
             return false
         }
         Prefs.logSms(c, num, text)
+        sentForTest?.invoke(num, text)
         send(c.applicationContext, to, text, 1)
         return true
     }
@@ -199,7 +204,7 @@ object Messenger {
             GuardianCommand.joinAccepted(code, g.joinCode) -> {
                 Prefs.markJoined(c, g.phone)
                 val left = Prefs.waitLeftMs(c, g)
-                val start = if (left <= 0) "now" else "in about ${(left + 3_599_999) / 3_600_000} hours"
+                val start = GuardianRules.waitText(left)
                 sms(c, g.phone, text(c, "JOINED", target = start))
                 Notify.info(c, "${g.name} agreed to be your guardian", "They start getting alerts $start.")
             }
@@ -216,9 +221,19 @@ object Messenger {
         if (g.joined) toGuardians(c, "LEFT", target = g.name)
     }
 
-    /** Called on a guardian phone that has the app: turns the protected person's SMS into a full-screen alert. */
+    private val INVITE_NAME = Regex("^S\\.P\\.D: (.{1,40}?) wants you as a guardian")
+
+    /**
+     * Called on a guardian phone that has the app: turns the protected person's SMS into a full-screen alert.
+     * If this guardian app has not been told who it protects yet, the first invite fills that in, so the
+     * "Agree" button can reply to the right number.
+     */
     fun onGuardianSms(c: Context, from: String, body: String) {
-        if (Phone.norm(from) != Prefs.victimPhone(c) || !body.startsWith(PREFIX)) return
+        if (!body.startsWith(PREFIX)) return
+        if (Prefs.victimPhone(c).isEmpty() && AlertType.of(body) == "INVITE" && Phone.norm(from).length == 10) {
+            Prefs.setVictim(c, INVITE_NAME.find(body)?.groupValues?.get(1) ?: "Family member", from)
+        }
+        if (Phone.norm(from) != Prefs.victimPhone(c)) return
         val type = AlertType.of(body)
         val code = AlertType.code(body)
         if (type == "DAILY_OK") { Prefs.markCheckIn(c); return }
