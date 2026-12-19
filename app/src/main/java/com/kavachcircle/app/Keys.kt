@@ -110,8 +110,7 @@ object Keys {
 
     /** A Signature ready to be unlocked by the fingerprint prompt, or null if there is no approval key. */
     fun approveSignature(): Signature? = try {
-        val k = ecPrivate(APPROVE, needsFingerprint = true, create = false) ?: return null
-        Signature.getInstance(Sig.ALG).apply { initSign(k) }
+        ecPrivate(APPROVE, needsFingerprint = true, create = false)?.let { k -> Signature.getInstance(Sig.ALG).apply { initSign(k) } }
     } catch (e: Exception) {
         // KeyPermanentlyInvalidatedException after a new fingerprint: the guardian must pair again.
         Log.w("Kavach", "approval key unusable", e)

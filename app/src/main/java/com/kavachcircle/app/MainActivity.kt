@@ -731,6 +731,7 @@ class MainActivity : AppCompatActivity() {
             ck.addView(Ui.text(this, if (late) "No daily check-in from $who" else "Daily check-in", 15f, if (late) Ui.RED else Ui.INK, true))
             ck.addView(Ui.text(this, when {
                 last == 0L -> "S.P.D on $who's phone sends an all-OK SMS once a day. None received yet."
+                // nosemgrep: spd-wall-clock-security-timer -- hours since the last check-in, shown to the guardian
                 late -> "The last all-OK message was ${(System.currentTimeMillis() - last) / 3_600_000} hours ago. S.P.D may have been switched off. Call $who."
                 else -> "Last all-OK message ${SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()).format(Date(last))}."
             }, 13f, Ui.MUTED))
