@@ -275,6 +275,8 @@ object AlertType {
         body.contains("ALERT:") -> "ALERT"
         body.contains("needs you now") || body.contains("SOS:") -> "HELP"
         body.contains("Reply JOIN") -> "INVITE"
+        body.contains(" Request ") && body.contains("wants to pay") -> "PAY_REQ"
+        body.contains("daily check:") -> "DAILY_OK"
         body.contains("wants to remove") || body.contains("wants to reset") -> "CHANGE_REQ"
         body.contains("Reply YES") -> "APPROVE_REQ"
         body.contains("removing S.P.D") -> "TAMPER"
@@ -295,8 +297,18 @@ object SmsText {
      * [target] names who or what a change request is about, e.g. the guardian being removed.
      * No message contains a link.
      */
-    fun build(n: String, ph: String, type: String, mins: Int = 0, app: String = "", code: String = "", target: String = ""): String {
+    fun build(
+        n: String, ph: String, type: String, mins: Int = 0, app: String = "", code: String = "", target: String = "",
+        amount: String = "", payee: String = "", requestId: String = "", needed: Int = 1, smsYes: Boolean = true
+    ): String {
         return when (type) {
+            "PAY_REQ" -> "$PREFIX: $n wants to pay $amount to $payee using $app during a $mins-min call. Request $requestId. " +
+                "Call $n on $ph first. Then approve in the S.P.D app with your fingerprint" +
+                (if (code.isEmpty()) "." else if (smsYes) ", or reply YES $code / NO $code." else ". To block, reply NO $code.") +
+                (if (needed > 1) " $needed guardians must agree." else "") + " Your YES counts only after you call."
+            "RISK" -> "$PREFIX ALERT: $n's phone has shown scam warning signs over the last few hours ($target). Call $n now on $ph."
+            "DAILY_OK" -> "$PREFIX daily check: protection is ON for $n. $target If this message stops coming, call $n: the app may have been switched off."
+            "PAIRED" -> "$PREFIX: your S.P.D app is now paired with $n's phone. Safety code $target. Large payments now need your fingerprint."
             "ALERT" -> "$PREFIX ALERT: $n has been on a call for $mins min, opened $app and just got a bank OTP. This looks like a digital arrest scam. Call $n now on $ph."
             "HELP" -> "$PREFIX: $n needs you now. They tapped \"Call my family\" during a $mins-min call while opening $app. Call $ph."
             "APPROVE_REQ" -> "$PREFIX: $n wants to pay using $app during a $mins-min call. Reply YES $code to allow or NO $code to block. The code is yours only. If unsure, call $ph first."

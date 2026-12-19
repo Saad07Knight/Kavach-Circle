@@ -46,7 +46,8 @@ class AlertActivity : AppCompatActivity() {
         fun titleFor(type: String): String = when (type) {
             "ALERT" -> "COERCION ALERT"
             "HELP" -> "They need you now"
-            "APPROVE_REQ" -> "Payment approval needed"
+            "APPROVE_REQ", "PAY_REQ" -> "Payment approval needed"
+            "RISK" -> "Scam warning signs"
             "CHANGE_REQ" -> "Approve a change to S.P.D?"
             "INVITE" -> "Guardian invite"
             "DURESS" -> "DURESS PIN USED"
@@ -108,7 +109,7 @@ class AlertActivity : AppCompatActivity() {
         val serious = type in AUTO_CALL
         val color = when (type) {
             "DURESS", "TAMPER" -> Ui.RED
-            "ALERT", "HELP", "APPROVE_REQ", "CHANGE_REQ" -> Ui.AMBER
+            "ALERT", "HELP", "APPROVE_REQ", "PAY_REQ", "CHANGE_REQ", "RISK" -> Ui.AMBER
             else -> Ui.CYAN
         }
         vibrate(serious)
@@ -142,6 +143,7 @@ class AlertActivity : AppCompatActivity() {
                 }
             })
         }
+        if (type == "PAY_REQ") payRequestButtons(root, body, code)
         if (type == "CHANGE_REQ" && code.isNotEmpty()) {
             root.addView(Ui.button(this, "Refuse this change", Ui.RED, Ui.DARK) {
                 Messenger.sms(this, Prefs.victimPhone(this), "NO $code")
@@ -170,6 +172,47 @@ class AlertActivity : AppCompatActivity() {
         root.addView(Ui.button(this, "Close") { finish() })
         setContentView(ScrollView(this).apply { setBackgroundColor(Ui.BG); addView(root) })
     }
+
+    /**
+     * A payment request. Blocking is always one tap. Approving a large payment needs this phone's paired key
+     * and the guardian's fingerprint; the signature covers the exact amount and payee shown here.
+     */
+    private fun payRequestButtons(root: LinearLayout, body: String, code: String) {
+        val req = Prefs.guardianRequest(this)?.takeIf { body.contains("Request ${it.id}") }
+        val who = Prefs.victimName(this).ifBlank { "them" }
+        if (req != null) {
+            val box = Ui.card(this, Ui.AMBER)
+            box.addView(Ui.text(this, Money.format(req.amountPaise), 26f, Ui.AMBER, true))
+            box.addView(Ui.text(this, "to ${req.payee} in ${req.app}", 15f))
+            box.addView(Ui.text(this, "1. Call $who and ask who they are paying and why.\n2. Only approve if you are sure. Your YES counts only after that call.", 13f, Ui.MUTED))
+            root.addView(box)
+        }
+        if (code.isNotEmpty()) root.addView(Ui.button(this, "Block this payment", Ui.RED, Ui.DARK) {
+            Messenger.sms(this, Prefs.victimPhone(this), "NO $code")
+            done("You blocked the payment. They have been told not to pay.")
+        })
+        val smsYes = body.contains("reply YES")
+        if (req != null && Prefs.guardianPaired(this)) {
+            root.addView(Ui.button(this, "Approve with my fingerprint") { }.also { b ->
+                TouchGuard.protect(b) {
+                    GuardianSide.signAndSend(this, req, true) { err ->
+                        if (err == null) done("Approved with your fingerprint. It counts once you have called $who.") else toast(err)
+                    }
+                }
+            })
+        } else if (smsYes && code.isNotEmpty()) {
+            root.addView(Ui.button(this, "Approve this payment") { }.also { b ->
+                TouchGuard.protect(b) {
+                    Messenger.sms(this, Prefs.victimPhone(this), "YES $code")
+                    done("You approved the payment. It counts once you have called $who.")
+                }
+            })
+        } else {
+            root.addView(Ui.text(this, "This is a large payment. It needs a fingerprint approval from a guardian whose S.P.D app is paired with $who's phone in person.", 13f, Ui.MUTED))
+        }
+    }
+
+    private fun toast(s: String) = android.widget.Toast.makeText(this, s, android.widget.Toast.LENGTH_LONG).show()
 
     private fun done(msg: String) {
         countdown = -1

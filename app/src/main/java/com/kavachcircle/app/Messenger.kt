@@ -15,6 +15,7 @@ import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Family alerts as plain, readable SMS. Guardians do not need the app: any phone can read them.
+ * Guardians who pair the app by QR answer payment requests with fingerprint-signed replies ([Approvals]).
  *
  *  - A guardian is only messaged once they have replied JOIN with the code from their invite, and
  *    24 hours have passed since they were added.
@@ -90,7 +91,9 @@ object Messenger {
 
     fun toGuardians(c: Context, type: String, mins: Int = 0, app: String = "", code: String = "", target: String = "") {
         val msg = text(c, type, mins, app, code, target)
-        Prefs.activeGuardians(c).forEach { sms(c, it.phone, msg) }
+        val gs = Prefs.activeGuardians(c)
+        gs.forEach { sms(c, it.phone, msg) }
+        if (type != "TEST" && type != "DAILY_OK") EvidenceLog.add(c, "SMS_$type", "Sent to ${gs.size} guardian(s)" + if (app.isNotEmpty()) ", app: $app" else "")
     }
 
     /** Invites a new guardian. They must reply JOIN with the code before they get anything else. */
@@ -98,16 +101,6 @@ object Messenger {
         sms(c, g.phone, text(c, "ADDED", code = g.joinCode))
         val warn = text(c, "NEW_GUARDIAN", target = "${g.name} (${g.phone})")
         Prefs.activeGuardians(c).filter { it.phone != g.phone }.forEach { sms(c, it.phone, warn) }
-    }
-
-    /** Asks every active guardian to approve a payment, each with their own code. False if there is nobody to ask. */
-    fun requestApproval(c: Context, mins: Int, app: String): Boolean {
-        val gs = Prefs.activeGuardians(c)
-        if (gs.isEmpty()) return false
-        val codes = gs.associate { it.phone to Crypto.approvalCode() }
-        Prefs.startApproval(c, codes)
-        gs.forEach { sms(c, it.phone, text(c, "APPROVE_REQ", mins, app, codes.getValue(it.phone))) }
-        return true
     }
 
     /**
@@ -148,6 +141,14 @@ object Messenger {
      */
     fun onVictimSms(c: Context, from: String, body: String): Boolean {
         val g = Prefs.guardianByPhone(c, from) ?: return false
+        SignedReply.parse(body)?.let { signed ->
+            if (!Prefs.isActive(c, g)) {
+                sms(c, g.phone, "$PREFIX: you can approve things once you have joined and your 24-hour wait is over.")
+            } else {
+                Approvals.onSigned(c, g, signed)
+            }
+            return true
+        }
         when (val cmd = GuardianCommand.parse(body)) {
             is GuardianCommand.Command.Join -> { onJoin(c, g, cmd.code); return true }
             GuardianCommand.Command.Stop -> { onStop(c, g); return true }
@@ -175,9 +176,7 @@ object Messenger {
             is GuardianReply.Outcome.Answer -> if (toChange && change != null) {
                 onChangeAnswer(c, g, change, r.yes)
             } else {
-                Engine.onApproval(c, r.yes, g.name)
-                sms(c, g.phone, if (r.yes) "$PREFIX: got your YES. ${me(c)} can continue the payment."
-                    else "$PREFIX: got your NO. ${me(c)} has been told not to pay.")
+                Approvals.onCode(c, g, r.yes)
             }
         }
         return true
@@ -222,6 +221,9 @@ object Messenger {
         if (Phone.norm(from) != Prefs.victimPhone(c) || !body.startsWith(PREFIX)) return
         val type = AlertType.of(body)
         val code = AlertType.code(body)
+        if (type == "DAILY_OK") { Prefs.markCheckIn(c); return }
+        Prefs.markCheckIn(c) // any S.P.D message shows the app is still running
+        if (type == "PAY_REQ") Prefs.setGuardianRequest(c, Payment.parseRequestSms(body))
         Prefs.addAlert(c, type, body)
         AlertActivity.launch(c, type, body, code)
     }
