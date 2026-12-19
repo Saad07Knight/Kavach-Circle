@@ -47,6 +47,15 @@ android {
                 signingConfig = signingConfigs.getByName("release")
             }
         }
+        // A signed, non-debuggable test build for judges and testers: same as release, but demo mode
+        // (1-minute calls, 1-minute guardian wait) can be switched on. Separate app id and name
+        // ("S.P.D Demo"), so it never replaces the real app.
+        create("demo") {
+            initWith(getByName("release"))
+            buildConfigField("boolean", "DEMO_ALLOWED", "true")
+            applicationIdSuffix = ".demo"
+            versionNameSuffix = "-demo"
+        }
     }
 
     compileOptions {

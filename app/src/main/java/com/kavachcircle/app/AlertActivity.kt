@@ -184,7 +184,7 @@ class AlertActivity : AppCompatActivity() {
             val box = Ui.card(this, Ui.AMBER)
             box.addView(Ui.text(this, Money.format(req.amountPaise), 26f, Ui.AMBER, true))
             box.addView(Ui.text(this, "to ${req.payee} in ${req.app}", 15f))
-            box.addView(Ui.text(this, "1. Call $who and ask who they are paying and why.\n2. Only approve if you are sure. Your YES counts only after that call.", 13f, Ui.MUTED))
+            box.addView(Ui.text(this, "Call $who first. Your YES counts only after the call.", 13f, Ui.MUTED))
             root.addView(box)
         }
         if (code.isNotEmpty()) root.addView(Ui.button(this, "Block this payment", Ui.RED, Ui.DARK) {
@@ -208,7 +208,7 @@ class AlertActivity : AppCompatActivity() {
                 }
             })
         } else {
-            root.addView(Ui.text(this, "This is a large payment. It needs a fingerprint approval from a guardian whose S.P.D app is paired with $who's phone in person.", 13f, Ui.MUTED))
+            root.addView(Ui.text(this, "Large payment: approve with fingerprint after pairing with $who.", 13f, Ui.MUTED))
         }
     }
 

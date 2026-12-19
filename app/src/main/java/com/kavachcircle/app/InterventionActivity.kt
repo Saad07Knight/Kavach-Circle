@@ -89,44 +89,30 @@ class InterventionActivity : AppCompatActivity() {
         root.addView(Ui.tag(this, "S.P.D"))
         if (kind == 2) {
             root.addView(Ui.title(this, "Stop sharing your screen", Ui.RED))
-            root.addView(Ui.text(this,
-                "Your screen is being shared in $app while you are on a call.\n\n" +
-                    "The caller can see everything on your phone, including your bank apps, passwords and OTPs. " +
-                    "No bank or police officer needs to see your screen. Stop sharing now. " +
-                    "The caller cannot see this warning, and your family has been told.", 16f))
+            root.addView(Ui.text(this, "The caller can see your bank apps and OTPs. Your family has been told.", 16f))
         } else if (remote) {
-            root.addView(Ui.title(this, "Stop. Do not share your screen", Ui.RED))
-            root.addView(Ui.text(this,
-                "You are on a call and just opened $app.\n\n" +
-                    "$app lets another person see and control your phone, including your bank apps and OTPs. " +
-                    "No bank, police officer or company will ever ask you to install it on a call. Your family has been told.", 16f))
+            root.addView(Ui.title(this, "Close $app", Ui.RED))
+            root.addView(Ui.text(this, "It lets the caller control your phone. Your family has been told.", 16f))
         } else if (!Engine.onCall() || Engine.minutes() < Prefs.thresholdMinutes(this)) {
             // Opened by the risk score rather than the 30-minute rule.
             root.addView(Ui.title(this, "Pause before you pay", Ui.AMBER))
-            root.addView(Ui.text(this,
-                "Your calls and payment activity over the last few hours look like a scam pattern: several calls, " +
-                    "a payment app opened during or just after one, or a bank OTP.\n\n" +
-                    "Scammers keep calls short, hang up and call back, or ask you to pay after the call. " +
-                    "Real CBI, police, customs or RBI officers never ask you to pay or move money.", 16f))
+            root.addView(Ui.text(this, "Your recent calls look like a scam pattern. Officials never ask you to pay on a call.", 16f))
         } else {
             root.addView(Ui.title(this, "Pause before you pay", Ui.AMBER))
-            root.addView(Ui.text(this,
-                "You have been on a call for ${Engine.minutes().toInt()} minutes and just opened $app.\n\n" +
-                    "Real CBI, police, customs or RBI officers never ask you to pay, move money or \"verify\" your savings on a call. " +
-                    "There is no such thing as a digital arrest.", 16f))
+            root.addView(Ui.text(this, "${Engine.minutes().toInt()}-minute call + $app. There is no such thing as a digital arrest.", 16f))
         }
 
         status = Ui.text(this, "", 14f, Ui.CYAN, true)
         root.addView(status)
 
-        root.addView(Ui.button(this, "Call my family now", Ui.RED, Ui.DARK) { callFamily() })
-        askBtn = Ui.button(this, "Ask my family to approve this payment", Ui.CYAN, Ui.DARK) { askApproval() }
+        root.addView(Ui.button(this, "Call my family", Ui.RED, Ui.DARK) { callFamily() })
+        askBtn = Ui.button(this, "Ask family to approve", Ui.CYAN, Ui.DARK) { askApproval() }
         if (!remote) root.addView(askBtn)
         continueBtn = Ui.button(this, "Continue without approval") { }
         TouchGuard.protect(continueBtn) { continueAnyway() }
         root.addView(continueBtn)
         root.addView(Ui.button(this, "Go to home screen") { goHome() })
-        root.addView(Ui.text(this, "This screen is hidden from screen sharing, so the caller cannot see it.", 12f, Ui.MUTED))
+        root.addView(Ui.text(this, "The caller cannot see this screen.", 12f, Ui.MUTED))
 
         setContentView(ScrollView(this).apply { setBackgroundColor(Ui.BG); addView(root) })
 
@@ -236,7 +222,7 @@ class InterventionActivity : AppCompatActivity() {
         val box = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(Ui.dp(this@InterventionActivity, 20), Ui.dp(this@InterventionActivity, 8), Ui.dp(this@InterventionActivity, 20), 0)
-            addView(Ui.text(this@InterventionActivity, "Type exactly what the caller asked you to pay. Your family approves only this amount to this account.", 13f, Ui.MUTED))
+            addView(Ui.text(this@InterventionActivity, "Your family approves only this amount and account.", 13f, Ui.MUTED))
             addView(amount); addView(payee)
         }
         AlertDialog.Builder(this).setTitle("Ask my family").setView(box)
@@ -247,8 +233,7 @@ class InterventionActivity : AppCompatActivity() {
                 when (val r = Approvals.request(this, paise, to, app, Engine.minutes().toInt())) {
                     Approvals.Start.NoGuardians -> showProblem("No guardian is active yet. A new guardian must reply JOIN and wait 24 hours.")
                     is Approvals.Start.NeedPaired -> showProblem(
-                        "Payments of ${Money.format(Quorum.LARGE_PAISE)} or more need ${r.needed} guardians with the S.P.D app paired by QR code. " +
-                            "You have ${r.paired}. Do not pay now. Call your family.")
+                        "Large payment: needs ${r.needed} paired guardians, you have ${r.paired}. Do not pay. Call your family.")
                     is Approvals.Start.Sent -> update()
                 }
             }

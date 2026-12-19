@@ -311,19 +311,12 @@ class MainActivity : AppCompatActivity() {
         add(centerText(Ui.text(this, "S.P.D", 34f, Ui.INK, true)).apply { setPadding(0, Ui.dp(this@MainActivity, 18), 0, 0) })
         add(centerText(Ui.tag(this, "SCAM PROTECTION & DETECTION")))
         add(centerText(Ui.title(this, "Stop scam calls before the money moves")))
-        add(centerText(Ui.text(this, "S.P.D spots the pattern of a digital arrest scam on this phone and pulls your family in while the call is still live.", 15f, Ui.MUTED)))
-
         val c = Ui.card(this)
-        listOf(
-            "Pauses payments made during a long call",
-            "Texts your family and asks them to approve",
-            "Warns you if your screen is being shared",
-            "Never records calls or reads your chats"
-        ).forEach { c.addView(Ui.text(this, "✓  $it", 14f, Ui.INK).apply { setPadding(0, Ui.dp(this@MainActivity, 5), 0, 0) }) }
+        listOf("Pauses risky payments", "Asks your family first", "Never records calls")
+            .forEach { c.addView(Ui.text(this, "✓  $it", 14f, Ui.INK).apply { setPadding(0, Ui.dp(this@MainActivity, 5), 0, 0) }) }
         add(c)
 
         add(Ui.button(this, "Create my account", Ui.CYAN, Ui.DARK) { nav("signup") })
-        add(centerText(Ui.text(this, "Your account stays on this phone. There is no server and no password to steal.", 12f, Ui.MUTED)))
     }
 
     private fun signupPage() {
@@ -375,7 +368,7 @@ class MainActivity : AppCompatActivity() {
         if (victim) {
             val c = Ui.card(this, Ui.AMBER)
             c.addView(Ui.text(this, "What is a duress PIN?", 15f, Ui.AMBER, true))
-            c.addView(Ui.text(this, "If a caller ever forces you to open S.P.D and switch it off, enter this second PIN instead. The app will look switched off, but it keeps protecting you and quietly alerts your family.", 13f, Ui.MUTED))
+            c.addView(Ui.text(this, "Forced to switch S.P.D off? Use this PIN. It looks off but keeps protecting you and alerts family.", 13f, Ui.MUTED))
             add(c)
         }
         add(Ui.button(this, "Finish", Ui.CYAN, Ui.DARK) {
@@ -548,7 +541,6 @@ class MainActivity : AppCompatActivity() {
             chips = list
             updateChips()
             status.addView(chipRow)
-            status.addView(Ui.text(this, "These light up during a call. The first three together, or screen sharing alone, alert your family.", 12f, Ui.MUTED))
             status.addView(Ui.button(this, "Turn off protection (needs PIN)") { pinDialog() })
         } else {
             status.addView(Ui.button(this, "Turn on protection", Ui.CYAN, Ui.DARK) { turnOn() })
@@ -556,7 +548,7 @@ class MainActivity : AppCompatActivity() {
         Ui.tilt(status)
         add(status)
 
-        add(Ui.button(this, "SOS: I think this call is a scam\nText and call my family now", Ui.RED, Ui.DARK) { sos() })
+        add(Ui.button(this, "SOS · Alert my family", Ui.RED, Ui.DARK) { sos() })
 
         val steps = listOf(
             Triple("Allow permissions", missing == 0, "setup"),
@@ -577,7 +569,6 @@ class MainActivity : AppCompatActivity() {
             add(sc)
         }
 
-        add(Ui.text(this, "Everything in one place", 16f, Ui.INK, true).apply { setPadding(0, Ui.dp(this@MainActivity, 18), 0, 0) })
         val shareOn = notifAccess()
         grid(listOf(
             Ui.tile(this, R.drawable.ic_users, "Guardians", if (gs.isEmpty()) "Add a family member" else "${gs.size} added", Ui.CYAN) { nav("guardians") },
@@ -591,9 +582,6 @@ class MainActivity : AppCompatActivity() {
             Ui.tile(this, R.drawable.ic_info, "How it works", "The rule in plain words", Ui.CYAN) { nav("how") },
             Ui.tile(this, R.drawable.ic_user, "Profile", "Your account", Ui.CYAN) { nav("profile") }
         ))
-        add(Ui.text(this, "S.P.D never records calls and never reads your chats.", 12f, Ui.MUTED).apply {
-            setPadding(0, Ui.dp(this@MainActivity, 16), 0, 0)
-        })
     }
 
     private fun updateChips() {
@@ -618,8 +606,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun guardiansPage() {
         topBar("Guardians", true)
-        add(Ui.text(this, "Family members who get an SMS if a call looks like a scam. They do not need the app. Each one must reply JOIN to agree, and starts 24 hours after being added. Removing a guardian needs another guardian's YES.\n\n" +
-            "Guardians with the S.P.D app can pair in person: scan the QR code on their phone. Payments of ${Money.format(Quorum.LARGE_PAISE)} or more need fingerprint approvals from two paired guardians.", 14f, Ui.MUTED).apply {
+        add(Ui.text(this, "They get an SMS if a call looks like a scam.", 14f, Ui.MUTED).apply {
             setPadding(0, Ui.dp(this@MainActivity, 12), 0, 0)
         })
         val gs = Prefs.guardians(this)
@@ -657,11 +644,11 @@ class MainActivity : AppCompatActivity() {
         topBar("PIN and duress PIN", true)
         val c = Ui.card(this)
         c.addView(Ui.text(this, "Your PIN", 16f, Ui.INK, true))
-        c.addView(Ui.text(this, "Opens the app, switches protection off, and asks your guardians before removing one.", 13f, Ui.MUTED))
+        c.addView(Ui.text(this, "Opens the app and changes settings.", 13f, Ui.MUTED))
         add(c)
         val d = Ui.card(this, Ui.AMBER)
         d.addView(Ui.text(this, "Your duress PIN", 16f, Ui.AMBER, true))
-        d.addView(Ui.text(this, "Use it if someone is forcing you. The app looks switched off, but keeps protecting you and quietly alerts your family.", 13f, Ui.MUTED))
+        d.addView(Ui.text(this, "Looks like it switches off. Secretly alerts family.", 13f, Ui.MUTED))
         add(d)
         add(Ui.button(this, "Change PINs", Ui.CYAN, Ui.DARK) {
             askPin("Enter your current PIN") { r ->
@@ -684,7 +671,7 @@ class MainActivity : AppCompatActivity() {
         r.addView(badge)
         val t = Ui.col(this)
         t.addView(Ui.text(this, if (ok) "Shield is on" else "One permission needed", 18f, if (ok) Ui.GREEN else Ui.AMBER, true))
-        t.addView(Ui.text(this, if (ok) "S.P.D is watching for screen sharing during calls." else "Allow notification access so S.P.D can tell when a video call starts sharing your screen.", 13f, Ui.MUTED))
+        t.addView(Ui.text(this, if (ok) "Watching for screen sharing and remote-control apps during calls." else "Needs notification access.", 13f, Ui.MUTED))
         r.addView(t)
         c.addView(r)
         if (!ok) c.addView(Ui.button(this, "Allow notification access", Ui.AMBER, Ui.DARK) {
@@ -692,15 +679,7 @@ class MainActivity : AppCompatActivity() {
         })
         add(c)
 
-        val a = Ui.card(this)
-        a.addView(Ui.text(this, "Screen sharing inside a video call", 16f, Ui.INK, true))
-        a.addView(Ui.text(this, "Scammers on WhatsApp video calls ask you to tap \"Share screen\" so they can watch your bank app and OTPs. If sharing starts in WhatsApp, Google Meet, Zoom, Telegram, Teams, Skype or Signal during a call, S.P.D shows a red stop screen and texts your guardians. The caller sees only a black screen in place of the warning.", 13f, Ui.MUTED))
-        add(a)
-        val b = Ui.card(this)
-        b.addView(Ui.text(this, "Remote-control apps", 16f, Ui.INK, true))
-        b.addView(Ui.text(this, "Opening AnyDesk, TeamViewer, RustDesk, AirDroid or Zoho Assist during any call triggers the same stop screen and alert.", 13f, Ui.MUTED))
-        add(b)
-        add(Ui.text(this, "Privacy: S.P.D looks only at the ongoing call notification from these apps, and only for screen-share wording. It never reads your messages.", 12f, Ui.MUTED).apply {
+        add(Ui.text(this, "WhatsApp, Meet, Zoom, Telegram, Teams · AnyDesk, TeamViewer, RustDesk", 12f, Ui.MUTED).apply {
             setPadding(0, Ui.dp(this@MainActivity, 12), 0, 0)
         })
     }
@@ -711,7 +690,7 @@ class MainActivity : AppCompatActivity() {
         if (Prefs.demoAllowed) {
             // Test builds only. A release build has no demo mode at all.
             dc.addView(Ui.text(this, "Demo mode (test build only)", 17f, Ui.INK, true))
-            dc.addView(Ui.text(this, "For the hackathon: the pause screen appears after a 1-minute call instead of 30, and new guardians wait 1 minute instead of 24 hours.", 13f, Ui.MUTED))
+            dc.addView(Ui.text(this, "1-minute calls and guardian waits, for testing.", 13f, Ui.MUTED))
             @Suppress("DEPRECATION")
             val sw = Switch(this).apply {
                 text = "Demo mode"
@@ -741,7 +720,7 @@ class MainActivity : AppCompatActivity() {
         val t = Ui.col(this)
         if (linked) {
             t.addView(Ui.text(this, "Watching over $who", 20f, Ui.CYAN, true))
-            t.addView(Ui.text(this, "S.P.D alerts from ${Prefs.victimPhone(this)} open full screen on this phone.", 13f, Ui.MUTED))
+            t.addView(Ui.text(this, "Alerts open full screen here.", 13f, Ui.MUTED))
         } else {
             t.addView(Ui.text(this, "Who are you protecting?", 20f, Ui.AMBER, true))
             t.addView(Ui.text(this, "Add the person who made you their guardian.", 13f, Ui.MUTED))
@@ -762,10 +741,10 @@ class MainActivity : AppCompatActivity() {
             val ck = Ui.card(this, if (late) Ui.RED else Ui.LINE)
             ck.addView(Ui.text(this, if (late) "No daily check-in from $who" else "Daily check-in", 15f, if (late) Ui.RED else Ui.INK, true))
             ck.addView(Ui.text(this, when {
-                last == 0L -> "S.P.D on $who's phone sends an all-OK SMS once a day. None received yet."
+                last == 0L -> "None yet."
                 // nosemgrep: spd-wall-clock-security-timer -- hours since the last check-in, shown to the guardian
-                late -> "The last all-OK message was ${(System.currentTimeMillis() - last) / 3_600_000} hours ago. S.P.D may have been switched off. Call $who."
-                else -> "Last all-OK message ${SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()).format(Date(last))}."
+                late -> "Last one ${(System.currentTimeMillis() - last) / 3_600_000} h ago. Protection may be off. Call $who."
+                else -> "All OK · ${SimpleDateFormat("d MMM, h:mm a", Locale.getDefault()).format(Date(last))}"
             }, 13f, Ui.MUTED))
             add(ck)
         }
@@ -774,7 +753,7 @@ class MainActivity : AppCompatActivity() {
         val alerts = Prefs.alerts(this)
         if (alerts.isEmpty()) {
             add(Ui.card(this).apply {
-                addView(Ui.text(this@MainActivity, "No alerts yet. You will only hear from S.P.D if $who looks to be in trouble.", 14f, Ui.MUTED))
+                addView(Ui.text(this@MainActivity, "No alerts. All quiet.", 14f, Ui.MUTED))
             })
         }
         val fmt = SimpleDateFormat("d MMM, h:mm a", Locale.getDefault())
@@ -810,7 +789,7 @@ class MainActivity : AppCompatActivity() {
     private fun personPage() {
         topBar("Person I protect", true)
         val c = Ui.card(this, Ui.CYAN)
-        c.addView(Ui.text(this, "Enter the name and number of the person who added you as their guardian. S.P.D SMS from that number will open full screen here.", 13f, Ui.MUTED))
+        c.addView(Ui.text(this, "Who added you as their guardian?", 13f, Ui.MUTED))
         val n = Ui.edit(this, "Their name, e.g. Mom")
         val ph = Ui.edit(this, "Their 10-digit mobile number", Ui.PHONE_INPUT)
         n.setText(Prefs.victimName(this))
@@ -834,8 +813,7 @@ class MainActivity : AppCompatActivity() {
         if (!Prefs.guardianPaired(this)) {
             val c = Ui.card(this, Ui.AMBER)
             c.addView(Ui.text(this, "Approve big payments with your fingerprint", 17f, Ui.INK, true))
-            c.addView(Ui.text(this, "Sit with $who. S.P.D makes a key on this phone that only your fingerprint can unlock, and shows it as a QR code. $who scans it from their Guardians page. " +
-                "After that, an approval from you is signed by this phone for the exact amount and payee, so nobody can fake it by SMS.", 13f, Ui.MUTED))
+            c.addView(Ui.text(this, "Sit with $who. They scan your QR code once.", 13f, Ui.MUTED))
             c.addView(Ui.button(this, "Create my key and show the QR", Ui.CYAN, Ui.DARK) {
                 when {
                     Prefs.phone(this).length != 10 -> toast("Add your mobile number in Profile first")
@@ -861,9 +839,9 @@ class MainActivity : AppCompatActivity() {
         }
         c.addView(img)
         c.addView(centerText(Ui.text(this, "Safety code  ${Pairing.safetyCode(Keys.publicKey(Keys.APPROVE))}", 20f, Ui.CYAN, true)))
-        c.addView(Ui.text(this, "Check that $who's phone shows the same safety code. Never send a photo of this QR code to anyone: pairing only counts in person.", 13f, Ui.MUTED))
+        c.addView(Ui.text(this, "Both phones should show this code. Never send this QR to anyone.", 13f, Ui.MUTED))
         add(c)
-        add(Ui.button(this, "Make a new key (old approvals stop working)") {
+        add(Ui.button(this, "Make a new key") {
             AlertDialog.Builder(this).setTitle("Make a new key?")
                 .setMessage("$who will need to scan your new QR code, and you will wait 24 hours again before you can approve.")
                 .setPositiveButton("Make new key") { _, _ ->
@@ -880,15 +858,13 @@ class MainActivity : AppCompatActivity() {
         val ok = EvidenceLog.verify(this)
         val c = Ui.card(this, if (ok) Ui.GREEN else Ui.RED)
         c.addView(Ui.text(this, if (ok) "Record intact · ${chain.size} entries" else "Record failed its check", 17f, if (ok) Ui.GREEN else Ui.RED, true))
-        c.addView(Ui.text(this, "S.P.D writes down what it saw and did: calls starting and ending, payment apps, pauses, alerts and every guardian's answer. " +
-            "Each line is signed by a key in this phone's secure hardware and linked to the one before, so nobody can change or remove a line afterwards. " +
-            "It never records what was said, your messages or OTPs.", 13f, Ui.MUTED))
+        c.addView(Ui.text(this, "Signed timeline of what S.P.D saw. Cannot be edited.", 13f, Ui.MUTED))
         add(c)
         val h = Ui.card(this, Ui.AMBER)
         h.addView(Ui.text(this, "Lost money to a scam?", 17f, Ui.AMBER, true))
-        h.addView(Ui.text(this, "Call 1930 straight away, within the first hours if you can, while the money can still be stopped. Then call your bank and ask them to block the transfer. Share this record with both.", 13f, Ui.MUTED))
-        h.addView(Ui.button(this, "Call 1930 (cyber fraud helpline)", Ui.RED, Ui.DARK) { open(Intent(Intent.ACTION_DIAL, Uri.parse("tel:1930"))) })
-        h.addView(Ui.button(this, "Share the signed record", Ui.CYAN, Ui.DARK) {
+        h.addView(Ui.text(this, "Call 1930 and your bank right away. Share this record.", 13f, Ui.MUTED))
+        h.addView(Ui.button(this, "Call 1930", Ui.RED, Ui.DARK) { open(Intent(Intent.ACTION_DIAL, Uri.parse("tel:1930"))) })
+        h.addView(Ui.button(this, "Share record", Ui.CYAN, Ui.DARK) {
             open(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_SUBJECT, "S.P.D evidence report").putExtra(Intent.EXTRA_TEXT, EvidenceLog.report(this)), "Share evidence"))
         })
@@ -941,18 +917,16 @@ class MainActivity : AppCompatActivity() {
     private fun howPage() {
         topBar("How S.P.D works", true)
         val steps = if (isVictim()) listOf(
-            "S.P.D watches three signals" to "A call running 30 minutes or more, a payment or bank app opened during it, and a bank OTP arriving.",
-            "It pauses the payment" to "When you open a payment app during a long call, a pause screen appears on top. You can call your family or ask them to approve.",
-            "Your family decides with you" to "You type the amount and who you are paying. Guardians reply YES or NO with their own code, or with their fingerprint in the S.P.D app. A YES counts only after they have called you. Payments of ${Money.format(Quorum.LARGE_PAISE)} or more need fingerprint approvals from two paired guardians, and any NO blocks the payment.",
-            "It watches over hours, not one call" to "Several short calls, calling back, or paying right after a call add up to a risk score, and S.P.D pauses you before you pay.",
-            "Screen sharing sets it off at once" to "If your screen is shared in a video call, or a remote-control app opens during a call, S.P.D stops you and alerts your family.",
-            "A duress PIN for the worst case" to "Forced to switch S.P.D off? Enter the duress PIN. It looks off, stays on, and tells your family."
+            "Watches" to "Long calls, payment apps, bank OTPs, screen sharing.",
+            "Pauses" to "Stops you before paying during or after a risky call.",
+            "Family decides" to "Guardians approve or block. Big payments need two fingerprints.",
+            "Duress PIN" to "Looks off, stays on, alerts family."
         ) else listOf(
             "COERCION ALERT" to "A long call, a payment app and a bank OTP happened together. Call them straight away.",
-            "Payment approval needed" to "They want to pay during a long call. Call them first: your YES only counts after that call. Big payments need your fingerprint in this app. Block it unless you know exactly who they are paying. S.P.D never sends links: an SMS with a link is fake.",
-            "Daily check-in" to "Their phone sends an all-OK SMS once a day. If it stops, S.P.D may have been switched off: call them.",
+            "Payment approval" to "Call them first. Block unless you are sure.",
+            "Daily check-in" to "If it stops, call them.",
             "Screen sharing or remote control" to "A scammer may be watching their phone. Call them and tell them to hang up.",
-            "DURESS PIN USED" to "Someone is forcing them to switch S.P.D off. Call them, and consider calling 1930 or the police.",
+            "DURESS PIN USED" to "Someone is forcing them. Call them, or 1930.",
             "S.P.D is being removed" to "Someone is taking protection off their phone. Check in with them."
         )
         steps.forEachIndexed { i, s ->
@@ -975,12 +949,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun notifAccess() = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
 
-    private fun smsPerm() = Perm("SMS: spot bank OTPs and text your guardians",
+    private fun smsPerm() = Perm("SMS",
         { granted(Manifest.permission.RECEIVE_SMS) && granted(Manifest.permission.SEND_SMS) },
         { permReq.launch(arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.SEND_SMS)) },
         listOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.SEND_SMS))
 
-    private fun callPerm() = Perm("Phone: call family in one tap",
+    private fun callPerm() = Perm("Phone calls",
         { granted(Manifest.permission.CALL_PHONE) },
         { permReq.launch(arrayOf(Manifest.permission.CALL_PHONE)) },
         listOf(Manifest.permission.CALL_PHONE))
@@ -995,7 +969,7 @@ class MainActivity : AppCompatActivity() {
         { open(Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))) })
 
     @SuppressLint("BatteryLife")
-    private fun batteryPerm() = Perm("Keep running in the background",
+    private fun batteryPerm() = Perm("Run in background",
         { (getSystemService(Context.POWER_SERVICE) as PowerManager).isIgnoringBatteryOptimizations(packageName) },
         { open(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName"))) })
 
@@ -1004,16 +978,16 @@ class MainActivity : AppCompatActivity() {
         val dpm = getSystemService(Context.DEVICE_POLICY_SERVICE) as DevicePolicyManager
         return listOf(
             smsPerm(),
-            Perm("Usage access: see when Paytm, Google Pay or PhonePe opens", { hasUsageAccess() },
+            Perm("Usage access", { hasUsageAccess() },
                 { open(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }),
-            overlayPerm("Display over other apps: show the pause screen over payment apps"),
-            Perm("Notification access: spot screen sharing in WhatsApp and other video calls", { notifAccess() },
+            overlayPerm("Display over apps"),
+            Perm("Notification access", { notifAccess() },
                 { open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }),
             callPerm(),
-            Perm("Call log: count a guardian's YES only after they have called you", { granted(Manifest.permission.READ_CALL_LOG) },
+            Perm("Call log", { granted(Manifest.permission.READ_CALL_LOG) },
                 { permReq.launch(arrayOf(Manifest.permission.READ_CALL_LOG)) }, listOf(Manifest.permission.READ_CALL_LOG)),
             notifPerm(),
-            Perm("Tamper alarm: tell family if someone tries to remove S.P.D", { dpm.isAdminActive(admin) }, {
+            Perm("Tamper alarm", { dpm.isAdminActive(admin) }, {
                 open(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
                     .putExtra(DevicePolicyManager.EXTRA_DEVICE_ADMIN, admin)
                     .putExtra(DevicePolicyManager.EXTRA_ADD_EXPLANATION, "Lets S.P.D warn your family before it can be uninstalled."))
@@ -1024,7 +998,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun guardianPerms(): List<Perm> = listOf(
         smsPerm(), callPerm(), notifPerm(),
-        overlayPerm("Display over other apps: show alerts on screen instantly"),
+        overlayPerm("Display over apps"),
         batteryPerm()
     )
 
@@ -1043,8 +1017,7 @@ class MainActivity : AppCompatActivity() {
         val c = Ui.card(this, if (missing == 0) Ui.GREEN else Ui.CYAN)
         c.addView(Ui.text(this, if (missing == 0) "All set. You are ready." else "One tap to allow everything", 18f, if (missing == 0) Ui.GREEN else Ui.INK, true))
         c.addView(Ui.text(this, if (missing == 0) "Every permission is granted." else
-            "S.P.D first asks for all the normal permissions in one go. Then Android opens a few Settings screens one after another: switch S.P.D on in each and press Back. " +
-                "S.P.D never records calls, never reads your chats and never sends your data anywhere.", 13f, Ui.MUTED))
+            "Then switch S.P.D on in each screen that opens and press Back.", 13f, Ui.MUTED))
         c.addView(Ui.bar(this, (perms.size - missing).toFloat() / perms.size, if (missing == 0) Ui.GREEN else Ui.CYAN))
         perms.forEach { p ->
             c.addView(Ui.text(this, (if (p.granted()) "✓  " else "○  ") + p.label, 13f, if (p.granted()) Ui.GREEN else Ui.INK).apply {
@@ -1055,7 +1028,7 @@ class MainActivity : AppCompatActivity() {
         add(c)
         add(Ui.button(this, if (missing == 0) "Continue" else "Later") { walking = false; nav("home") })
         if (missing > 0) add(Ui.text(this,
-            "If Android says \"Restricted setting\", open Settings › Apps › S.P.D › ⋮ › Allow restricted settings, then tap Allow everything again.", 12f, Ui.MUTED).apply {
+            "\"Restricted setting\"? Settings › Apps › S.P.D › ⋮ › Allow restricted settings.", 12f, Ui.MUTED).apply {
             setPadding(0, Ui.dp(this@MainActivity, 12), 0, 0)
         })
     }
@@ -1095,11 +1068,11 @@ class MainActivity : AppCompatActivity() {
         }
         add(card)
         add(Ui.text(this,
-            "On Xiaomi, Redmi, POCO, Vivo, Oppo, Realme or OnePlus phones, also turn on Autostart for S.P.D (Settings › Apps › S.P.D › Autostart). Without it, replies and OTPs can be missed when the app is closed.", 12f, Ui.AMBER).apply {
+            "Xiaomi, Vivo, Oppo, Realme, OnePlus: also turn on Autostart for S.P.D.", 12f, Ui.AMBER).apply {
             setPadding(0, Ui.dp(this@MainActivity, 12), 0, 0)
         })
         if (missing > 0) add(Ui.text(this,
-            "If Android says \"Restricted setting\", open Settings › Apps › S.P.D › ⋮ › Allow restricted settings, then try again.", 12f, Ui.MUTED))
+            "\"Restricted setting\"? Settings › Apps › S.P.D › ⋮ › Allow restricted settings.", 12f, Ui.MUTED))
     }
 
     @Suppress("DEPRECATION")
