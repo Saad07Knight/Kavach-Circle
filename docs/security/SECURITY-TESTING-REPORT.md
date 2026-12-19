@@ -65,6 +65,24 @@ Severity is our rating for this app's users: **Critical** means a remote or easy
 | F-19 | Guardian app trusts any SMS that appears to come from the victim's number | Low | `Messenger.kt:95` | SMS spoofer (alert fatigue, fake approval prompts) | CODE-4 | Pairing key and message authentication | Phase 2 |
 | F-20 | Workflow has `contents: write` and overwrites the release each build | Low | `build-apk.yml:8-9,43-44` | Supply chain | CODE-3 | Least-privilege token per job; versioned releases | Wave 1 |
 
+### Fix status after Wave 1 (PR 6, merged) and Wave 2 (PR 7)
+
+| ID | Now |
+|---|---|
+| F-01, F-03, F-04, F-08, F-10, F-16, F-17, F-18 | Fixed in Wave 1 |
+| F-02 | Fixed in code (release build, private key from secrets); the APK workflow needs the signing secrets set before it can publish |
+| F-05 | Fixed: overlay and tap-through protection (Wave 1); `accessibilityDataSensitive` on Android 14+ |
+| F-06 | Fixed: no "continue" after all three signals (Wave 1); risk score over 6 hours catches short calls, call-backs and paying after a call (Wave 2) |
+| F-07 | Fixed in Wave 2: hash-chained evidence log signed by a hardware key, shareable report, "Call 1930" button |
+| F-09 | Fixed in Wave 2: sensitive values sealed with AES-256-GCM under an Android keystore key |
+| F-11 | Partly fixed in Wave 2: every workflow step pinned to a commit hash, Dependabot keeps the pins current, each release publishes `SHA256SUMS.txt` and the hash in its notes. Gradle dependency verification and a build attestation stay Phase 2 |
+| F-12 | Fixed: unit tests run in CI on every pull request (138 tests), and the S.P.D Semgrep rules run in CI (`security-scan.yml`, report only) |
+| F-13 | Partly fixed in Wave 2: guardian keys can be replaced (restarts the 24 h wait) or revoked with the PIN when a phone is lost. Full lifecycle with partners stays Phase 2 |
+| F-14 | Partly fixed in Wave 2: "Call 1930" and the evidence report; automatic reporting needs partners (Phase 2) |
+| F-15 | Lockout fixed in Wave 1; keystore-backed PIN stays Phase 2 |
+| F-19 | Partly fixed in Wave 2: payment approvals are signed; other guardian-side alerts are still plain SMS |
+| F-20 | Open: the APK workflow still overwrites one release (kept so the download link stays the same) |
+
 ### Notes on the critical findings
 
 **F-02, debuggable and publicly signed APK.** The judge's note said the APK is signed with Android's public test key. It is actually signed with the project's own demo key, but that key and its password (`kavachdemo`) are committed to this public repo, which has the same effect: anyone can sign a modified APK with the same certificate. Because the certificate matches, Android accepts it as an **update** that keeps the real app's data and permissions. Separately, `debuggable=true` lets anyone with the unlocked phone and USB debugging run `adb shell run-as com.kavachcircle.app` to read `shared_prefs/kavach.xml` (guardian list, PIN hashes, approval state) and to write it, for example to set `apState` to "YES" or add a guardian with `activeAt=0`.
