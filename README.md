@@ -148,6 +148,19 @@ Turn **Demo mode** off for real use. Then the call threshold is 30 minutes, the 
 
 Unit tests for these rules are in `app/src/test/java/com/kavachcircle/app/SecurityRulesTest.kt`.
 
+### Zero-trust core (Wave 2)
+
+- **Pair in person by QR code.** On the guardian's phone, *Pair in person* makes a signing key in the phone's secure hardware, locked behind the guardian's fingerprint, and shows it as a QR code. The protected person scans it from *Guardians › Pair in person by QR* and enters their PIN. Both phones show the same 6-digit safety code. A key can only attach to a guardian who has already joined, and a replacement key restarts the 24-hour wait.
+- **Fingerprint-signed approvals tied to the exact payment.** On the pause screen the person types the amount and who they are paying. The guardian app shows those, asks for the fingerprint and replies with a signed SMS (`SPD-SIG ...`, one SMS) that covers the request, the amount and the payee, so it can't be reused or faked by spoofing the sender.
+- **2 of 3 for large payments.** From Rs 10,000, two guardians must approve with their fingerprint (or every guardian, if there are fewer). Smaller payments need one YES, and guardians without the app can still give it by SMS code (hybrid mode). Any NO blocks the payment.
+- **YES counts only after a call.** A YES is held until the call log shows the guardian and the person talked for at least 20 seconds after the request. This needs the *Call log* permission; without it a YES never counts.
+- **Encrypted storage.** Guardian names and numbers, the person's details, pending requests and all logs are sealed with AES-256-GCM under a key in Android's keystore.
+- **Risk score over several hours.** Several calls, calling back, a payment app opened during or within 30 minutes of a long call, OTPs and screen sharing add points that fade by half every 2 hours. At 40 the pause screen opens over a payment app even without a 30-minute call; at 70 guardians get an SMS. The 3-signal rule still runs too.
+- **Daily "all OK" SMS** to guardians while protection is on. The guardian app warns if none arrives for 26 hours.
+- **Tamper-proof evidence log.** Calls, payment apps, pauses, alerts and every guardian's answer are written to a hash-chained log signed by a hardware key. *Evidence and 1930* checks it, calls 1930 and shares a report for the bank. It never stores what was said, messages or OTPs.
+
+Tests: `ZeroTrustTest.kt`.
+
 ---
 
 ## How it works
@@ -165,6 +178,10 @@ Code map (`app/src/main/java/com/kavachcircle/app/`):
 - `AlertActivity.kt`: the guardian's full-screen alert, with auto-call
 - `Messenger.kt`: the SMS alerts and YES/NO approval replies
 - `Crypto.kt`: PIN hashing and one-time approval codes
+- `ZeroTrust.kt`: Wave 2 rules (pairing, signatures, quorum, risk score, evidence log), no Android code, unit tested
+- `Approvals.kt`: payment approvals on the protected phone, call-log check, evidence log
+- `Keys.kt`: keystore keys and encrypted storage
+- `GuardianSide.kt`: fingerprint signing, pairing QR and the check-in watch on the guardian phone
 - `Services.kt`: background service, SMS receiver, boot receiver, tamper alarm
 - `MainActivity.kt`: setup, permissions, guardians, PINs
 
@@ -173,6 +190,6 @@ Code map (`app/src/main/java/com/kavachcircle/app/`):
 - **The pause screen is a full screen of its own, not a floating overlay.** Many UPI apps hide floating overlays to block overlay attacks, but they can't stop another app's screen from opening on top.
 - **The app can't stop a payment inside Google Pay.** It pauses the person, pulls the family in and asks for approval. A hard bank-side hold needs a bank API (Phase 2 of the roadmap).
 - **Alerts cost one SMS each** on the protected person's plan.
-- **Alerts are plain SMS so any phone can read them.** Approvals are accepted only from an active guardian's number, only with that guardian's 6-digit code for the request, and only while it is waiting (up to 30 minutes). SMS sender numbers can be spoofed, which the per-guardian code guards against; signed approvals from the guardian's phone are planned for Wave 2.
+- **Alerts are plain SMS so any phone can read them.** Approvals are accepted only from an active guardian's number, only with that guardian's 6-digit code for the request, and only while it is waiting (up to 30 minutes). SMS sender numbers can be spoofed, which the per-guardian code guards against for small payments; large payments need fingerprint-signed approvals from paired guardian phones (Wave 2).
 - **It runs on Android 8 and above. iPhone doesn't allow these signals.**
 - **Release builds are signed with a private key kept in GitHub Actions secrets**, not in the repo. See [Release signing](#release-signing).
