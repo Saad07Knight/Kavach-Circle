@@ -51,7 +51,7 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val LOCK_AFTER_MS = 5 * 60 * 1000L
-        private var unlocked = false
+        @androidx.annotation.VisibleForTesting internal var unlocked = false
         private var lastActive = 0L
         private val AUTH_PAGES = setOf("welcome", "signup", "signup2", "login")
         /** The all-permissions screen is offered once per app start while something is missing. */
@@ -92,6 +92,14 @@ class MainActivity : AppCompatActivity() {
     /** The guardian whose QR code is being scanned for in-person pairing. */
     private var pairingPhone = ""
     private val scanQr = registerForActivityResult(ScanContract()) { r -> r.contents?.let { onPairingScanned(it) } }
+
+    /**
+     * Redraws the page when a guardian joins, leaves or is changed, or an alert arrives, which happen in the
+     * SMS receiver while this screen may be open. Held in a field because Android keeps these listeners weakly.
+     */
+    private val prefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key in Prefs.LIVE_KEYS && page in setOf("home", "guardians", "evidence", "pair")) handler.post { build(false) }
+    }
 
     private val liveLoop = object : Runnable {
         override fun run() {
@@ -154,6 +162,7 @@ class MainActivity : AppCompatActivity() {
         build(true)
         handler.removeCallbacks(liveLoop)
         handler.post(liveLoop)
+        Prefs.listen(this, prefsListener)
         // Back from a Settings screen during "Allow everything": open the next one.
         resumed = true
         if (walking && page == "setup") handler.postDelayed({ if (walking && resumed) nextSpecial() }, 600)
@@ -162,6 +171,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         resumed = false
+        Prefs.unlisten(this, prefsListener)
         lastActive = SystemClock.elapsedRealtime()
         handler.removeCallbacks(liveLoop)
     }
@@ -178,7 +188,8 @@ class MainActivity : AppCompatActivity() {
 
     // ------------------------------------------------------------------ page plumbing
 
-    private fun nav(p: String) {
+    @androidx.annotation.VisibleForTesting
+    internal fun nav(p: String) {
         page = p
         build(true)
         scroll.scrollTo(0, 0)
@@ -616,9 +627,9 @@ class MainActivity : AppCompatActivity() {
             val left = Prefs.waitLeftMs(this, g)
             val pending = !g.joined || left > 0
             val note = when {
-                !g.joined -> " · waiting for them to reply JOIN"
-                left > 0 -> " · active in ${(left + 3_599_999) / 3_600_000} h"
-                else -> ""
+                !g.joined -> " · invited, waiting for them to reply JOIN"
+                left > 0 -> " · agreed ✓ · active ${GuardianRules.waitText(left)}"
+                else -> " · active ✓"
             } + if (g.paired) "\nPaired · safety code ${Pairing.safetyCode(g.publicKey)}" else "\nNot paired: SMS approvals for small payments only"
             val c = Ui.card(this, if (pending) Ui.AMBER else Ui.LINE)
             val r = Ui.row(this, 0)

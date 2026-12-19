@@ -124,6 +124,14 @@ object GuardianRules {
     const val DAY_MS = 24L * 60 * 60 * 1000
     const val DEMO_WAIT_MS = 60L * 1000
 
+    /** "in 23 h", "in 5 min", "in under a minute": the wait shown to people. */
+    fun waitText(ms: Long): String = when {
+        ms <= 0 -> "now"
+        ms < 60_000 -> "in under a minute"
+        ms < 3_600_000 -> "in ${(ms + 59_999) / 60_000} min"
+        else -> "in ${(ms + 3_599_999) / 3_600_000} h"
+    }
+
     fun waitMs(demo: Boolean): Long = if (demo) DEMO_WAIT_MS else DAY_MS
 
     fun isActive(joined: Boolean, activeAt: Long, now: Long): Boolean = joined && now >= activeAt
