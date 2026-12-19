@@ -27,6 +27,24 @@ jobs:
       - name: Run unit tests
         run: gradle testDebugUnitTest --no-daemon --stacktrace
 
+      - name: Summarise test results
+        if: always()
+        run: |
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import glob, xml.etree.ElementTree as ET
+          total = fail = 0
+          print("| Test class | Tests | Failed |\n|---|---|---|")
+          for f in sorted(glob.glob("app/build/test-results/testDebugUnitTest/*.xml")):
+              r = ET.parse(f).getroot()
+              t, x = int(r.get("tests")), int(r.get("failures")) + int(r.get("errors"))
+              total += t; fail += x
+              print(f"| {r.get('name').split('.')[-1]} | {t} | {x} |")
+              for case in r.iter("testcase"):
+                  for bad in list(case.findall("failure")) + list(case.findall("error")):
+                      print(f"| ↳ {case.get('name')} | | {bad.get('message', '')[:150]} |")
+          print(f"\n**{total} tests, {fail} failed**")
+          PY
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
