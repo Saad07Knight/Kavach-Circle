@@ -15,25 +15,28 @@ android {
         versionName = "1.0-hackrush"
     }
 
+    // Release signing comes from environment variables so no key or password lives in the repo.
+    // CI sets these from GitHub Actions secrets; see "Release signing" in README.md.
+    val releaseStoreFile = System.getenv("SIGNING_STORE_FILE")
     signingConfigs {
-        // Demo signing key committed to the repo so every cloud build can update the last one.
-        // Replace with a private key before any public release.
-        getByName("debug") {
-            storeFile = file("kavach-demo.keystore")
-            storePassword = "kavachdemo"
-            keyAlias = "kavach"
-            keyPassword = "kavachdemo"
+        if (releaseStoreFile != null) {
+            create("release") {
+                storeFile = file(releaseStoreFile)
+                storePassword = System.getenv("SIGNING_STORE_PASSWORD")
+                keyAlias = System.getenv("SIGNING_KEY_ALIAS")
+                keyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+            }
         }
     }
 
     buildTypes {
-        getByName("debug") {
-            signingConfig = signingConfigs.getByName("debug")
-        }
         getByName("release") {
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            signingConfig = signingConfigs.getByName("debug")
+            // Without SIGNING_STORE_FILE the release APK is left unsigned (and is not installable).
+            if (releaseStoreFile != null) {
+                signingConfig = signingConfigs.getByName("release")
+            }
         }
     }
 

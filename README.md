@@ -38,6 +38,27 @@ This workspace couldn't build the APK itself, so GitHub builds it for you in the
 
    Open it on both phones. Every new commit rebuilds the app at the same link.
 
+### Release signing
+
+The workflow builds a signed **release** APK. The signing key is never committed; it lives in four repository secrets. Set them up once:
+
+1. On your laptop (needs Java), create a key. Pick your own passwords and keep the file and passwords somewhere safe: if you lose them you can never ship an update to existing installs.
+
+   ```
+   keytool -genkeypair -v -keystore spd-release.keystore -alias spd \
+     -keyalg RSA -keysize 4096 -validity 10000
+   ```
+
+2. Turn the file into one line of text: `base64 -w0 spd-release.keystore` on Linux, `base64 -i spd-release.keystore` on Mac, or `[Convert]::ToBase64String([IO.File]::ReadAllBytes("spd-release.keystore"))` in Windows PowerShell.
+3. In the repo, open **Settings › Secrets and variables › Actions › New repository secret** and add:
+   - `SIGNING_KEYSTORE_BASE64`: the text from step 2
+   - `SIGNING_STORE_PASSWORD`: the keystore password
+   - `SIGNING_KEY_ALIAS`: `spd` (or the alias you chose)
+   - `SIGNING_KEY_PASSWORD`: the key password (the same as the keystore password unless you set a different one)
+4. Re-run **Build S.P.D APK** from the **Actions** tab. If a secret is missing, the run stops with an error and the download link is left as it was.
+
+Never commit the `.keystore` file; `.gitignore` blocks it. To build a signed release on your own machine, set `SIGNING_STORE_FILE` (the keystore path) and the three other `SIGNING_*` variables, then run `gradle assembleRelease`.
+
 **Using Android Studio instead:** choose File › Open, pick the `kavach-android` folder, let it sync, then use Build › Build APK(s).
 
 ---
@@ -115,4 +136,4 @@ Code map (`app/src/main/java/com/kavachcircle/app/`):
 - **Alerts cost one SMS each** on the protected person's plan.
 - **Alerts are plain SMS so any phone can read them.** Approvals are accepted only from a saved guardian's number, only while a request is waiting (up to 30 minutes), and a reply carrying an old request's code is rejected.
 - **It runs on Android 8 and above. iPhone doesn't allow these signals.**
-- **The signing key in `app/kavach-demo.keystore` is for the hackathon only.** Make a private key before any public release.
+- **Release builds are signed with a private key kept in GitHub Actions secrets**, not in the repo. See [Release signing](#release-signing).
