@@ -54,6 +54,8 @@ class MainActivity : AppCompatActivity() {
         private var unlocked = false
         private var lastActive = 0L
         private val AUTH_PAGES = setOf("welcome", "signup", "signup2", "login")
+        /** The all-permissions screen is offered once per app start while something is missing. */
+        private var setupOffered = false
     }
 
     private lateinit var scroll: ScrollView
@@ -78,6 +80,15 @@ class MainActivity : AppCompatActivity() {
 
     private val permReq = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { build(false) }
 
+    // "Allow everything": one pop-up for all runtime permissions, then each Settings screen in turn.
+    private var walking = false
+    private var resumed = false
+    private val askedSpecial = HashSet<String>()
+    private val allReq = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        walking = true
+        nextSpecial()
+    }
+
     /** The guardian whose QR code is being scanned for in-person pairing. */
     private var pairingPhone = ""
     private val scanQr = registerForActivityResult(ScanContract()) { r -> r.contents?.let { onPairingScanned(it) } }
@@ -90,7 +101,8 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private data class Perm(val label: String, val granted: () -> Boolean, val request: () -> Unit)
+    /** [runtime] lists the Android permissions asked in a pop-up; empty means a Settings screen (special access). */
+    private data class Perm(val label: String, val granted: () -> Boolean, val request: () -> Unit, val runtime: List<String> = emptyList())
 
     private fun isVictim() = Prefs.role(this) == Prefs.ROLE_VICTIM
 
@@ -142,10 +154,14 @@ class MainActivity : AppCompatActivity() {
         build(true)
         handler.removeCallbacks(liveLoop)
         handler.post(liveLoop)
+        // Back from a Settings screen during "Allow everything": open the next one.
+        resumed = true
+        if (walking && page == "setup") handler.postDelayed({ if (walking && resumed) nextSpecial() }, 600)
     }
 
     override fun onPause() {
         super.onPause()
+        resumed = false
         lastActive = SystemClock.elapsedRealtime()
         handler.removeCallbacks(liveLoop)
     }
@@ -197,6 +213,7 @@ class MainActivity : AppCompatActivity() {
             "settings" -> if (isVictim()) settingsPage() else guardianHome()
             "person" -> if (isVictim()) victimHome() else personPage()
             "pair" -> if (isVictim()) victimHome() else pairPage()
+            "setup" -> setupPage()
             "evidence" -> if (isVictim()) evidencePage() else guardianHome()
             else -> if (isVictim()) victimHome() else guardianHome()
         }
@@ -360,7 +377,8 @@ class MainActivity : AppCompatActivity() {
                     if (victim) Prefs.setPins(this, x, y) else Prefs.setPin(this, x)
                     unlocked = true
                     lastActive = SystemClock.elapsedRealtime()
-                    nav("home")
+                    setupOffered = true
+                    nav("setup")
                 }
             }
         })
@@ -471,7 +489,10 @@ class MainActivity : AppCompatActivity() {
         pin = ""
         unlocked = true
         lastActive = SystemClock.elapsedRealtime()
-        nav("home")
+        if (!setupOffered && allPerms().any { !it.granted() }) {
+            setupOffered = true
+            nav("setup")
+        } else nav("home")
     }
 
     private fun logout() {
@@ -527,7 +548,7 @@ class MainActivity : AppCompatActivity() {
         add(Ui.button(this, "SOS: I think this call is a scam\nText and call my family now", Ui.RED, Ui.DARK) { sos() })
 
         val steps = listOf(
-            Triple("Allow permissions", missing == 0, "perms"),
+            Triple("Allow permissions", missing == 0, "setup"),
             Triple("Add a guardian", gs.isNotEmpty(), "guardians"),
             Triple("Turn on protection", on, "")
         )
@@ -902,7 +923,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun permsPage() {
         topBar("Permissions", true)
-        permissionCard(if (isVictim()) victimPerms() else guardianPerms())
+        if (allPerms().any { !it.granted() }) add(Ui.button(this, "Allow everything at once", Ui.CYAN, Ui.DARK) { nav("setup"); allowAll() })
+        permissionCard(allPerms())
     }
 
     private fun howPage() {
@@ -944,15 +966,18 @@ class MainActivity : AppCompatActivity() {
 
     private fun smsPerm() = Perm("SMS: spot bank OTPs and text your guardians",
         { granted(Manifest.permission.RECEIVE_SMS) && granted(Manifest.permission.SEND_SMS) },
-        { permReq.launch(arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.SEND_SMS)) })
+        { permReq.launch(arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.SEND_SMS)) },
+        listOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.SEND_SMS))
 
     private fun callPerm() = Perm("Phone: call family in one tap",
         { granted(Manifest.permission.CALL_PHONE) },
-        { permReq.launch(arrayOf(Manifest.permission.CALL_PHONE)) })
+        { permReq.launch(arrayOf(Manifest.permission.CALL_PHONE)) },
+        listOf(Manifest.permission.CALL_PHONE))
 
     private fun notifPerm() = Perm("Notifications",
         { Build.VERSION.SDK_INT < 33 || granted(Manifest.permission.POST_NOTIFICATIONS) },
-        { if (Build.VERSION.SDK_INT >= 33) permReq.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS)) })
+        { if (Build.VERSION.SDK_INT >= 33) permReq.launch(arrayOf(Manifest.permission.POST_NOTIFICATIONS)) },
+        if (Build.VERSION.SDK_INT >= 33) listOf(Manifest.permission.POST_NOTIFICATIONS) else emptyList())
 
     private fun overlayPerm(label: String) = Perm(label,
         { Settings.canDrawOverlays(this) },
@@ -975,7 +1000,7 @@ class MainActivity : AppCompatActivity() {
                 { open(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }),
             callPerm(),
             Perm("Call log: count a guardian's YES only after they have called you", { granted(Manifest.permission.READ_CALL_LOG) },
-                { permReq.launch(arrayOf(Manifest.permission.READ_CALL_LOG)) }),
+                { permReq.launch(arrayOf(Manifest.permission.READ_CALL_LOG)) }, listOf(Manifest.permission.READ_CALL_LOG)),
             notifPerm(),
             Perm("Tamper alarm: tell family if someone tries to remove S.P.D", { dpm.isAdminActive(admin) }, {
                 open(Intent(DevicePolicyManager.ACTION_ADD_DEVICE_ADMIN)
@@ -991,6 +1016,59 @@ class MainActivity : AppCompatActivity() {
         overlayPerm("Display over other apps: show alerts on screen instantly"),
         batteryPerm()
     )
+
+    private fun allPerms(): List<Perm> = if (isVictim()) victimPerms() else guardianPerms()
+
+    /**
+     * First-run setup: one button asks for everything. Android shows a single pop-up for all the normal
+     * permissions together; the special accesses that Android only grants in Settings (usage access,
+     * display over apps, notification access, tamper alarm, battery) then open one after another, and the
+     * app comes back here after each.
+     */
+    private fun setupPage() {
+        topBar("Give S.P.D what it needs", true)
+        val perms = allPerms()
+        val missing = perms.count { !it.granted() }
+        val c = Ui.card(this, if (missing == 0) Ui.GREEN else Ui.CYAN)
+        c.addView(Ui.text(this, if (missing == 0) "All set. You are ready." else "One tap to allow everything", 18f, if (missing == 0) Ui.GREEN else Ui.INK, true))
+        c.addView(Ui.text(this, if (missing == 0) "Every permission is granted." else
+            "S.P.D first asks for all the normal permissions in one go. Then Android opens a few Settings screens one after another: switch S.P.D on in each and press Back. " +
+                "S.P.D never records calls, never reads your chats and never sends your data anywhere.", 13f, Ui.MUTED))
+        c.addView(Ui.bar(this, (perms.size - missing).toFloat() / perms.size, if (missing == 0) Ui.GREEN else Ui.CYAN))
+        perms.forEach { p ->
+            c.addView(Ui.text(this, (if (p.granted()) "✓  " else "○  ") + p.label, 13f, if (p.granted()) Ui.GREEN else Ui.INK).apply {
+                setPadding(0, Ui.dp(this@MainActivity, 6), 0, 0)
+            })
+        }
+        if (missing > 0) c.addView(Ui.button(this, "Allow everything", Ui.CYAN, Ui.DARK) { allowAll() })
+        add(c)
+        add(Ui.button(this, if (missing == 0) "Continue" else "Later") { walking = false; nav("home") })
+        if (missing > 0) add(Ui.text(this,
+            "If Android says \"Restricted setting\", open Settings › Apps › S.P.D › ⋮ › Allow restricted settings, then tap Allow everything again.", 12f, Ui.MUTED).apply {
+            setPadding(0, Ui.dp(this@MainActivity, 12), 0, 0)
+        })
+    }
+
+    private fun allowAll() {
+        askedSpecial.clear()
+        val runtime = allPerms().filter { !it.granted() }.flatMap { it.runtime }.distinct()
+        if (runtime.isNotEmpty()) allReq.launch(runtime.toTypedArray())
+        else { walking = true; nextSpecial() }
+    }
+
+    /** Opens the next special-access Settings screen that is still off, or finishes. Each is opened once per run. */
+    private fun nextSpecial() {
+        val next = allPerms().firstOrNull { !it.granted() && it.runtime.isEmpty() && it.label !in askedSpecial }
+        if (next == null) {
+            walking = false
+            val left = allPerms().count { !it.granted() }
+            toast(if (left == 0) "All permissions granted. S.P.D is ready." else "$left still off. You can allow them from Permissions at any time.")
+            build(false)
+            return
+        }
+        askedSpecial.add(next.label)
+        next.request()
+    }
 
     private fun permissionCard(perms: List<Perm>) {
         val missing = perms.count { !it.granted() }

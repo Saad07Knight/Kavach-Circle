@@ -58,6 +58,10 @@ The old `KavachCircle.apk` name at the same address still works and is the same 
 - `.github/workflows/build-apk.yml`: the cloud build described above
 - `index.html`: the project website; `app.html`: the in-browser live demo; `SPD_Demo.mp4`: the 2-minute video; `logo.png`: the logo (`.nojekyll` lets GitHub Pages serve these files as they are)
 
+### Check the download
+
+Every release lists the APK's SHA-256 in its notes and in `SHA256SUMS.txt`. Before installing, run `sha256sum SPD.apk` (Linux or Mac) or `certutil -hashfile SPD.apk SHA256` (Windows) and check it matches. All build steps are pinned to fixed commit hashes, and Dependabot proposes updates to them.
+
 ### Release signing
 
 The workflow builds a signed **release** APK. The signing key is never committed; it lives in four repository secrets. Set them up once:
@@ -88,6 +92,9 @@ Never commit the `.keystore` file; `.gitignore` blocks it. To build a signed rel
 3. If Play Protect warns that the app is unknown, tap **More details › Install anyway**. This happens because the app isn't on the Play Store yet.
 
 ## 3. Set up
+
+On first start, S.P.D shows one screen with an **Allow everything** button. It asks for all the normal permissions in one pop-up, then opens the few Settings screens Android only allows there (usage access, display over other apps, notification access, tamper alarm, battery) one after another. Switch S.P.D on in each and press Back.
+
 
 **On the phone of the person to protect**
 

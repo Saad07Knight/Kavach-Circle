@@ -1,0 +1,39 @@
+name: Security scan
+
+# Runs the S.P.D Semgrep rules (one per finding in docs/security/SECURITY-TESTING-REPORT.md) on every
+# pull request, so a fixed finding that comes back is seen in review. Report only: it never blocks a merge.
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  semgrep:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+
+      - name: Install Semgrep (fixed version)
+        run: pip install semgrep==1.190.0
+
+      - name: Run the S.P.D rules
+        run: |
+          mkdir -p security/results
+          semgrep scan --metrics=off --disable-version-check \
+            --config security/semgrep/spd-rules.yml --text -o security/results/semgrep-spd-ci.txt . || true
+          cat security/results/semgrep-spd-ci.txt
+          {
+            echo "### S.P.D Semgrep rules"
+            echo '```'
+            cat security/results/semgrep-spd-ci.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: semgrep-results
+          path: security/results/semgrep-spd-ci.txt
