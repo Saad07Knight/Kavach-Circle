@@ -15,6 +15,10 @@ android {
         versionName = "1.0-hackrush"
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     signingConfigs {
         // Demo signing key committed to the repo so every cloud build can update the last one.
         // Replace with a private key before any public release.
@@ -29,8 +33,11 @@ android {
     buildTypes {
         getByName("debug") {
             signingConfig = signingConfigs.getByName("debug")
+            // Demo mode (1-minute calls, 1-minute guardian wait) exists only in test builds.
+            buildConfigField("boolean", "DEMO_ALLOWED", "true")
         }
         getByName("release") {
+            buildConfigField("boolean", "DEMO_ALLOWED", "false")
             isMinifyEnabled = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             signingConfig = signingConfigs.getByName("debug")

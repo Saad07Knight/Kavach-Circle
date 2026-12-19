@@ -13,8 +13,8 @@ object Crypto {
         return b.joinToString("") { "%02x".format(it) }
     }
 
-    /** 4-digit one-time code for a payment approval request. */
-    fun approvalCode(): String = (1000 + rng.nextInt(9000)).toString()
+    /** 6-digit one-time code. Each guardian gets their own for each request. Leading zeros are kept. */
+    fun approvalCode(): String = "%06d".format(rng.nextInt(1_000_000))
 
     fun sha256(s: String): String =
         MessageDigest.getInstance("SHA-256").digest(s.toByteArray()).joinToString("") { "%02x".format(it) }

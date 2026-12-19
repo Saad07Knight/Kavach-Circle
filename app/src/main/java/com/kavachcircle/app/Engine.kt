@@ -4,6 +4,7 @@ import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.media.AudioManager
+import android.os.SystemClock
 
 /**
  * The on-device rule engine. No AI: three signals, one fixed rule.
@@ -61,7 +62,12 @@ object Engine {
     @Volatile private var lastFg = ""
 
     fun onCall(): Boolean = callStart != 0L
-    fun minutes(): Double = if (callStart == 0L) 0.0 else (System.currentTimeMillis() - callStart) / 60000.0
+    /** Call times use elapsedRealtime(), which changing the phone's clock does not move. */
+    fun minutes(): Double = if (callStart == 0L) 0.0 else (SystemClock.elapsedRealtime() - callStart) / 60000.0
+
+    /** All three signals have fired during this call: long call, payment app, bank OTP. */
+    fun allThreeSignals(c: Context): Boolean =
+        ScamRule.isLongCall(onCall(), minutes(), Prefs.thresholdMinutes(c)) && paymentDuringCall && otpDuringCall
 
     private fun resetCall() {
         paymentDuringCall = false
@@ -82,6 +88,7 @@ object Engine {
     fun foreground(c: Context): String {
         try {
             val usm = c.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+            // nosemgrep: spd-wall-clock-security-timer -- UsageStatsManager takes wall-clock times; not a security timer
             val now = System.currentTimeMillis()
             val events = usm.queryEvents(now - 15_000, now)
             val e = UsageEvents.Event()
@@ -97,7 +104,8 @@ object Engine {
 
     fun tick(c: Context) {
         if (Prefs.role(c) != Prefs.ROLE_VICTIM || !Prefs.enabled(c)) return
-        val now = System.currentTimeMillis()
+        Prefs.now(c) // keeps the tamper-proof clock moving
+        val now = SystemClock.elapsedRealtime()
         if (inCall(c)) {
             if (callStart == 0L) {
                 callStart = now
@@ -146,6 +154,9 @@ object Engine {
         }
         if (ScamRule.shouldAlert(longCall, paymentDuringCall, otpDuringCall, alertSent)) {
             alertSent = true
+            // All three signals: the pause screen comes back even if it was cleared, now without "continue anyway".
+            pauseCleared = false
+            if (app != null && !InterventionActivity.visible) InterventionActivity.launch(c, app)
             Messenger.toGuardians(c, "ALERT", minutes().toInt(), lastApp.ifBlank { "a payment app" })
             Notify.info(c, "S.P.D alerted your family", "A long call, a payment app and a bank OTP together look like a scam.")
         }
