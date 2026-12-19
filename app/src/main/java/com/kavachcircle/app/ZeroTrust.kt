@@ -355,7 +355,7 @@ object Risk {
  */
 object DailyCheck {
     const val EVERY_MS = 24L * 60 * 60 * 1000
-    const val DEMO_EVERY_MS = 5L * 60 * 1000
+    const val DEMO_EVERY_MS = 60L * 60 * 1000 // demo: hourly, so a test phone does not burn SMS
     const val OVERDUE_MS = 26L * 60 * 60 * 1000
 
     fun due(lastSentAt: Long, now: Long, demo: Boolean): Boolean =

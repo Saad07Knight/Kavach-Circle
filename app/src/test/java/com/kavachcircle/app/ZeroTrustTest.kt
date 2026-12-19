@@ -311,7 +311,8 @@ class ZeroTrustTest {
         assertTrue(DailyCheck.due(0, 5, false))
         assertFalse(DailyCheck.due(hour, 20 * hour, false))
         assertTrue(DailyCheck.due(hour, 25 * hour, false))
-        assertTrue(DailyCheck.due(hour, hour + 6 * 60_000L, true))
+        assertTrue(DailyCheck.due(hour, 2 * hour + 1, true))
+        assertFalse(DailyCheck.due(hour, hour + 30 * 60_000L, true))
     }
 
     @Test fun guardianIsWarnedWhenCheckInStops() {
