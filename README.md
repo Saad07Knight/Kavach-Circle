@@ -43,13 +43,13 @@ The old `KavachCircle.apk` name at the same address still works and is the same 
 **How the build works** (`.github/workflows/build-apk.yml`, the **Build S.P.D APK** workflow):
 
 1. Every push to `main` starts a run. You can also start one by hand from **Actions › Build S.P.D APK › Run workflow**. Pushes to other branches, including the `backup-v*` branches, don't build.
-2. It runs `gradle assembleDebug` with Java 17 and Gradle 8.9. A run takes about 5 minutes.
+2. It restores the signing key from repository secrets, runs `gradle assembleRelease` with Java 17 and Gradle 8.9, and checks the APK's signature. A run takes about 5 minutes. If the signing secrets are missing, the run stops before publishing anything.
 3. It replaces the GitHub release tagged `app` with the new `SPD.apk` and `KavachCircle.apk`, and marks it as the latest release, so the link above always points at the newest build. The APK is also attached to the run as the `SPD-apk` artifact.
-4. Every build is signed with the demo key in `app/kavach-demo.keystore`, so each new APK installs over the last one without uninstalling.
+4. Every build is signed with the same private release key (see [Release signing](#release-signing)), so each new APK installs over the last one without uninstalling. Builds from before the switch were signed with an old demo key: phones that have one must uninstall it once.
 
-**Making your own copy:** fork the repo, open the fork's **Actions** tab and enable workflows, then push to `main` or click **Run workflow**. Your link becomes `https://github.com/YOUR-USERNAME/Kavach-Circle/releases/latest/download/SPD.apk`.
+**Making your own copy:** fork the repo, open the fork's **Actions** tab and enable workflows, add your own signing secrets (see [Release signing](#release-signing)), then push to `main` or click **Run workflow**. Your link becomes `https://github.com/YOUR-USERNAME/Kavach-Circle/releases/latest/download/SPD.apk`.
 
-**Building locally:** clone the repo and open the repo root in Android Studio (File › Open), let Gradle sync, then use Build › Build APK(s). From a terminal with Java 17 and Gradle 8.9 installed, run `gradle assembleDebug` in the repo root; the APK lands in `app/build/outputs/apk/debug/app-debug.apk`.
+**Building locally:** clone the repo and open the repo root in Android Studio (File › Open), let Gradle sync, then use Build › Build APK(s). From a terminal with Java 17 and Gradle 8.9 installed, run `gradle assembleDebug` in the repo root; the APK lands in `app/build/outputs/apk/debug/app-debug.apk`. Debug builds use your machine's own Android debug key.
 
 **Repo layout:**
 
@@ -57,6 +57,27 @@ The old `KavachCircle.apk` name at the same address still works and is the same 
 - `build.gradle.kts`, `settings.gradle.kts`, `gradle.properties`: the Gradle project at the repo root
 - `.github/workflows/build-apk.yml`: the cloud build described above
 - `index.html`: the project website; `app.html`: the in-browser live demo; `SPD_Demo.mp4`: the 2-minute video; `logo.png`: the logo (`.nojekyll` lets GitHub Pages serve these files as they are)
+
+### Release signing
+
+The workflow builds a signed **release** APK. The signing key is never committed; it lives in four repository secrets. Set them up once:
+
+1. On your laptop (needs Java), create a key. Pick your own passwords and keep the file and passwords somewhere safe: if you lose them you can never ship an update to existing installs.
+
+   ```
+   keytool -genkeypair -v -keystore spd-release.keystore -alias spd \
+     -keyalg RSA -keysize 4096 -validity 10000
+   ```
+
+2. Turn the file into one line of text: `base64 -w0 spd-release.keystore` on Linux, `base64 -i spd-release.keystore` on Mac, or `[Convert]::ToBase64String([IO.File]::ReadAllBytes("spd-release.keystore"))` in Windows PowerShell.
+3. In the repo, open **Settings › Secrets and variables › Actions › New repository secret** and add:
+   - `SIGNING_KEYSTORE_BASE64`: the text from step 2
+   - `SIGNING_STORE_PASSWORD`: the keystore password
+   - `SIGNING_KEY_ALIAS`: `spd` (or the alias you chose)
+   - `SIGNING_KEY_PASSWORD`: the key password (the same as the keystore password unless you set a different one)
+4. Re-run **Build S.P.D APK** from the **Actions** tab. If a secret is missing, the run stops with an error and the download link is left as it was.
+
+Never commit the `.keystore` file; `.gitignore` blocks it. To build a signed release on your own machine, set `SIGNING_STORE_FILE` (the keystore path) and the three other `SIGNING_*` variables, then run `gradle assembleRelease`.
 
 ---
 
@@ -137,4 +158,4 @@ Code map (`app/src/main/java/com/kavachcircle/app/`):
 - **Alerts cost one SMS each** on the protected person's plan.
 - **Alerts are plain SMS so any phone can read them.** Approvals are accepted only from a saved guardian's number, only while a request is waiting (up to 30 minutes), and a reply carrying an old request's code is rejected.
 - **It runs on Android 8 and above. iPhone doesn't allow these signals.**
-- **The signing key in `app/kavach-demo.keystore` is for the hackathon only.** Make a private key before any public release.
+- **Release builds are signed with a private key kept in GitHub Actions secrets**, not in the repo. See [Release signing](#release-signing).

@@ -23,13 +23,40 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build the APK
-        run: gradle assembleDebug --no-daemon --stacktrace
-
-      - name: Name the APK
+      - name: Restore the signing key from secrets
+        env:
+          SIGNING_KEYSTORE_BASE64: ${{ secrets.SIGNING_KEYSTORE_BASE64 }}
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk SPD.apk
+          for name in SIGNING_KEYSTORE_BASE64 SIGNING_STORE_PASSWORD SIGNING_KEY_ALIAS SIGNING_KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Repository secret $name is not set. See 'Release signing' in README.md."
+              exit 1
+            fi
+          done
+          echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
+          echo "SIGNING_STORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+
+      - name: Build the release APK
+        env:
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+        run: gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Check the signature and name the APK
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --print-certs "$APK"
+          cp "$APK" SPD.apk
           cp SPD.apk KavachCircle.apk
+
+      - name: Delete the signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/release.keystore"
 
       - uses: actions/upload-artifact@v4
         with:
@@ -43,5 +70,5 @@ jobs:
           gh release delete app --yes --cleanup-tag || true
           gh release create app SPD.apk KavachCircle.apk \
             --title "S.P.D (build ${{ github.run_number }})" \
-            --notes "Install this same APK on both phones: the person to protect and the guardian. Android will ask you to allow installing apps from your browser; allow it once." \
+            --notes "Install this same APK on both phones: the person to protect and the guardian. Android will ask you to allow installing apps from your browser; allow it once. If you installed a build from before December 2026, uninstall it first: the app is now signed with a new key." \
             --latest
