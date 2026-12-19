@@ -139,12 +139,12 @@ object Engine {
             paymentDuringCall = true
             lastApp = app
         }
-        val longCall = onCall() && minutes() >= Prefs.thresholdMinutes(c)
+        val longCall = ScamRule.isLongCall(onCall(), minutes(), Prefs.thresholdMinutes(c))
 
-        if (longCall && app != null && !pauseCleared && !InterventionActivity.visible) {
-            InterventionActivity.launch(c, app)
+        if (ScamRule.shouldPause(longCall, app != null, pauseCleared, InterventionActivity.visible)) {
+            InterventionActivity.launch(c, app!!)
         }
-        if (longCall && paymentDuringCall && otpDuringCall && !alertSent) {
+        if (ScamRule.shouldAlert(longCall, paymentDuringCall, otpDuringCall, alertSent)) {
             alertSent = true
             Messenger.toGuardians(c, "ALERT", minutes().toInt(), lastApp.ifBlank { "a payment app" })
             Notify.info(c, "S.P.D alerted your family", "A long call, a payment app and a bank OTP together look like a scam.")

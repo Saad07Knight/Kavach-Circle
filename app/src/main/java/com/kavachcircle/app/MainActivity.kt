@@ -341,10 +341,9 @@ class MainActivity : AppCompatActivity() {
         add(Ui.button(this, "Finish", Ui.CYAN, Ui.DARK) {
             val x = real.text.toString()
             val y = second.text.toString()
+            val problem = Pins.setupProblem(x, y, victim)
             when {
-                x.length != 4 || y.length != 4 -> toast("Both must be 4 digits")
-                victim && x == y -> toast("The duress PIN must be different")
-                !victim && x != y -> toast("The two PINs do not match")
+                problem != null -> toast(problem)
                 else -> {
                     if (victim) Prefs.setPins(this, x, y) else Prefs.setPin(this, x)
                     unlocked = true
@@ -992,7 +991,7 @@ class MainActivity : AppCompatActivity() {
         AlertDialog.Builder(this).setTitle("Set your PINs").setView(box)
             .setPositiveButton("Save") { _, _ ->
                 val a = real.text.toString(); val b = duress.text.toString()
-                if (a.length != 4 || b.length != 4 || a == b) toast("Use two different 4-digit PINs")
+                if (Pins.setupProblem(a, b, victim = true) != null) toast("Use two different 4-digit PINs")
                 else { Prefs.setPins(this, a, b); toast("PINs saved") }
             }
             .setNegativeButton("Cancel", null).show()
