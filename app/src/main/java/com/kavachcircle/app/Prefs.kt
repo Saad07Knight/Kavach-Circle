@@ -18,7 +18,9 @@ data class Guardian(
     /** When the key was paired, on [Prefs.now]'s clock. See [KeyLife]. */
     val pairedAt: Long = 0L,
     /** The key reached the end of its life and was dropped; the guardian must pair again. */
-    val keyExpired: Boolean = false
+    val keyExpired: Boolean = false,
+    /** Had a key before (now revoked, unpaired or expired): a new key then restarts the 24-hour wait. */
+    val everPaired: Boolean = false
 ) {
     val paired: Boolean get() = publicKey.isNotEmpty()
 }
@@ -105,7 +107,7 @@ object Prefs {
             if (usable != key) newlyExpired.add(o.optString("name"))
             out.add(Guardian(o.optString("name"), o.optString("phone"), o.optLong("activeAtMono", 0L),
                 o.optBoolean("joined", false), o.optString("joinCode", ""), usable, if (usable.isEmpty()) 0L else at,
-                o.optBoolean("keyExpired", false) || usable != key))
+                o.optBoolean("keyExpired", false) || usable != key, o.optBoolean("ever", key.isNotEmpty())))
         }
         if (newlyExpired.isNotEmpty() || (0 until arr.length()).any { arr.getJSONObject(it).let { o -> o.optString("key").isNotEmpty() && !o.has("pairedAt") } }) {
             saveGuardians(c, out)
@@ -119,7 +121,7 @@ object Prefs {
         list.forEach {
             arr.put(JSONObject().put("name", it.name).put("phone", it.phone).put("activeAtMono", it.activeAt)
                 .put("joined", it.joined).put("joinCode", it.joinCode).put("key", it.publicKey)
-                .apply { if (it.publicKey.isNotEmpty()) put("pairedAt", it.pairedAt) }.put("keyExpired", it.keyExpired))
+                .apply { if (it.publicKey.isNotEmpty()) put("pairedAt", it.pairedAt) }.put("keyExpired", it.keyExpired).put("ever", it.everPaired || it.publicKey.isNotEmpty()))
         }
         p(c).edit().ps("guardians", arr.toString()).commit()
     }
@@ -155,9 +157,9 @@ object Prefs {
     fun pairGuardian(c: Context, phone: String, publicKey: String): Guardian? {
         val list = guardians(c).map {
             if (it.phone != Phone.norm(phone)) it
-            else if (Pairing.rekeyResetsWait(it.publicKey, publicKey))
-                it.copy(publicKey = publicKey, pairedAt = now(c), keyExpired = false, activeAt = now(c) + newGuardianDelayMs(c))
-            else it.copy(publicKey = publicKey, pairedAt = if (it.publicKey == publicKey) it.pairedAt else now(c), keyExpired = false)
+            else if (Pairing.rekeyResetsWait(it.publicKey, publicKey, it.everPaired))
+                it.copy(publicKey = publicKey, pairedAt = now(c), keyExpired = false, everPaired = true, activeAt = now(c) + newGuardianDelayMs(c))
+            else it.copy(publicKey = publicKey, pairedAt = if (it.publicKey == publicKey) it.pairedAt else now(c), keyExpired = false, everPaired = true)
         }
         saveGuardians(c, list)
         return list.firstOrNull { it.phone == Phone.norm(phone) }
@@ -244,11 +246,22 @@ object Prefs {
         return o.keys().asSequence().associateWith { o.optString(it) }
     }
 
+    /** A YES is good for this long. After that the person must ask again, so an old YES cannot cover a later payment. */
+    const val APPROVED_TTL_MS = 10L * 60 * 1000
+
     fun approvalState(c: Context): Int {
         val st = p(c).getInt("apState", Engine.APPROVAL_NONE)
-        val age = now(c) - p(c).getLong("apAt", 0L)
-        return if (st == Engine.APPROVAL_WAITING && (age > REQUEST_TTL_MS || age < 0)) Engine.APPROVAL_NONE else st
+        val t = now(c)
+        val age = t - p(c).getLong("apAt", 0L)
+        if (st == Engine.APPROVAL_WAITING && (age > REQUEST_TTL_MS || age < 0)) return Engine.APPROVAL_NONE
+        val doneAge = t - p(c).getLong("apDoneAt", t)
+        if (st == Engine.APPROVAL_YES && (doneAge > APPROVED_TTL_MS || doneAge < 0)) return Engine.APPROVAL_NONE
+        return st
     }
+    /** YESes the waiting request needed when it was sent. */
+    fun approvalNeeded(c: Context): Int = p(c).getInt("apNeed", 0)
+    /** Newest call-log row id when the request was sent; only calls after it count. -1 if unknown. */
+    fun approvalCallLogId(c: Context): Long = p(c).getLong("apCallId", -1L)
     fun approvalCodeFor(c: Context, phone: String): String = codesFrom(gs(c, "apCodes", "{}"))[phone] ?: ""
     fun approverName(c: Context): String = gs(c, "apBy")
 
@@ -265,7 +278,8 @@ object Prefs {
     /** Wall-clock time the request was sent, for comparing with the call log. */
     fun approvalSentWall(c: Context): Long = p(c).getLong("apWall", 0L)
 
-    fun startApproval(c: Context, req: Payment.Request, codes: Map<String, String>, sentWall: Long) = p(c).edit()
+    fun startApproval(c: Context, req: Payment.Request, codes: Map<String, String>, sentWall: Long, needed: Int = 0, callLogId: Long = -1L) = p(c).edit()
+        .putInt("apNeed", needed).putLong("apCallId", callLogId).remove("apDoneAt")
         .putInt("apState", Engine.APPROVAL_WAITING).ps("apCodes", codesJson(codes))
         .ps("apReq", JSONObject().put("id", req.id).put("amount", req.amountPaise).put("payee", req.payee).put("app", req.app).toString())
         .ps("apVotes", "[]").putLong("apAt", now(c)).putLong("apWall", sentWall).ps("apBy", "").commit()
@@ -282,9 +296,10 @@ object Prefs {
     }
 
     fun setApprovalResult(c: Context, yes: Boolean, by: String) = p(c).edit()
-        .putInt("apState", if (yes) Engine.APPROVAL_YES else Engine.APPROVAL_NO).ps("apBy", by).remove("apCodes").commit()
+        .putInt("apState", if (yes) Engine.APPROVAL_YES else Engine.APPROVAL_NO).putLong("apDoneAt", now(c)).ps("apBy", by).remove("apCodes").commit()
     fun clearApproval(c: Context) = p(c).edit()
-        .remove("apState").remove("apCodes").remove("apAt").remove("apBy").remove("apReq").remove("apVotes").remove("apWall").apply()
+        .remove("apState").remove("apCodes").remove("apAt").remove("apBy").remove("apReq").remove("apVotes").remove("apWall")
+        .remove("apNeed").remove("apCallId").remove("apDoneAt").apply()
 
     /** A change that needs a guardian's YES: removing a guardian ([target] is their number) or resetting the app. */
     data class Change(val kind: String, val target: String, val codes: Map<String, String>)

@@ -210,6 +210,11 @@ object SmsLimiter {
     const val PER_DAY = 60
     const val DAY_MS = 24L * 60 * 60 * 1000
     const val DUPLICATE_MS = 60L * 1000
+    /** Scam alerts may go past [PER_NUMBER], up to this many to one number in [WINDOW_MS], and past [PER_DAY] up to [PER_DAY_URGENT]. */
+    const val PER_NUMBER_URGENT = 15
+    const val PER_DAY_URGENT = 100
+    /** Message types that must reach guardians even after a busy few minutes of requests and replies. */
+    val URGENT = setOf("ALERT", "CASE", "SOS", "DURESS", "TAMPER", "REMOTE", "SHARE", "RISK", "INTEGRITY", "HELP", "RESET", "CONTINUED")
     /** Retries after a failed send, and how long to wait before each. */
     val RETRY_DELAYS_MS = longArrayOf(30_000L, 120_000L)
 
@@ -217,12 +222,12 @@ object SmsLimiter {
 
     enum class Decision { SEND, DUPLICATE, NUMBER_LIMIT, DAILY_LIMIT }
 
-    fun decide(log: List<Sent>, to: String, text: String, now: Long): Decision {
+    fun decide(log: List<Sent>, to: String, text: String, now: Long, urgent: Boolean = false): Decision {
         val recent = log.filter { now - it.at in 0 until DAY_MS }
         return when {
             recent.any { it.to == to && it.textHash == text.hashCode() && now - it.at < DUPLICATE_MS } -> Decision.DUPLICATE
-            recent.size >= PER_DAY -> Decision.DAILY_LIMIT
-            recent.count { it.to == to && now - it.at < WINDOW_MS } >= PER_NUMBER -> Decision.NUMBER_LIMIT
+            recent.size >= (if (urgent) PER_DAY_URGENT else PER_DAY) -> Decision.DAILY_LIMIT
+            recent.count { it.to == to && now - it.at < WINDOW_MS } >= (if (urgent) PER_NUMBER_URGENT else PER_NUMBER) -> Decision.NUMBER_LIMIT
             else -> Decision.SEND
         }
     }

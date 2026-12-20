@@ -177,4 +177,5 @@ Run these on a phone after the Wave 1 changes land, and record the results in th
 | F-13 | Fixed in Phase 2: keys renew at 6 months, expire at 12, and a guardian revokes a lost phone's key by texting LOST. See `docs/security/PHASE-2.md` |
 | F-14 | Fixed in code in Phase 2: bank hold and 1930 report open automatically when all three signals fire, or from *I paid a scammer*. Live bank, NPCI and 1930 links need partners; demo partners stand in, and release builds never fake a result |
 | MASVS-RESILIENCE-1 | Pass for on-phone checks in Phase 2: root, root apps, re-signed app, debugging and key hardware; an unsafe phone accepts only signed approvals. Google Play Integrity needs a Play listing and a server |
+| F-11 | Fixed: `gradle/verification-metadata.xml` pins the SHA-256 of all 353 build and test dependencies, so a swapped artifact fails the build. Each published APK gets a signed SLSA build-provenance attestation (`gh attestation verify SPD.apk --repo Saad07Knight/Kavach-Circle`). To refresh checksums after a dependency bump, run *Unit tests* by hand on that branch and commit the `verification-metadata` artifact |
 

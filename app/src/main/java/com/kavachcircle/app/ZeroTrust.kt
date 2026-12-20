@@ -97,7 +97,8 @@ object Pairing {
      */
     fun matches(card: Card, savedPhone: String): Boolean = Phone.norm(card.phone) == Phone.norm(savedPhone)
 
-    fun rekeyResetsWait(oldKey: String, newKey: String): Boolean = oldKey.isNotEmpty() && oldKey != newKey
+    fun rekeyResetsWait(oldKey: String, newKey: String, hadKeyBefore: Boolean = false): Boolean =
+        (oldKey.isNotEmpty() && oldKey != newKey) || (oldKey.isEmpty() && hadKeyBefore)
 }
 
 /** Amounts are kept in paise so there is no rounding. */
@@ -225,9 +226,13 @@ object Quorum {
     fun counts(v: Vote, amountPaise: Long, mode: Mode): Boolean =
         v.yes && v.calledFirst && (v.signed || !mustBeSigned(amountPaise, mode))
 
-    fun status(amountPaise: Long, votes: List<Vote>, activeGuardians: Int, mode: Mode): Status {
+    /**
+     * [pinned] is how many YESes the request needed when it was sent. Guardians leaving afterwards (a STOP,
+     * which anyone can spoof by SMS) can never lower it: the request then waits and expires (fails closed).
+     */
+    fun status(amountPaise: Long, votes: List<Vote>, activeGuardians: Int, mode: Mode, pinned: Int = 0): Status {
         if (votes.any { !it.yes }) return Status.BLOCKED
-        val need = needed(amountPaise, activeGuardians)
+        val need = maxOf(needed(amountPaise, activeGuardians), pinned)
         if (need == 0) return Status.WAITING
         val yes = votes.filter { counts(it, amountPaise, mode) }.map { it.phone }.toSet().size
         return if (yes >= need) Status.APPROVED else Status.WAITING

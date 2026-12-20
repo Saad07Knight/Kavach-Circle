@@ -176,6 +176,8 @@ Tests: `ZeroTrustTest.kt`.
 
 Tests: `Phase2Test.kt`, plus Phase 2 flows in `AppFlowTest.kt`.
 
+**Supply chain:** every Gradle dependency is checked against a pinned SHA-256 (`gradle/verification-metadata.xml`), and every released APK carries a signed build attestation. Check one with `gh attestation verify SPD.apk --repo Saad07Knight/Kavach-Circle`. After bumping a dependency, run the *Unit tests* workflow by hand on that branch and commit the `verification-metadata` file it produces.
+
 ---
 
 ## How it works
