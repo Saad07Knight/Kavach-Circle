@@ -362,22 +362,6 @@ class AppFlowTest {
         assertEquals("Asha", Prefs.name(c))
         assertEquals(1, Prefs.guardians(c).size)
     }
-}
-
-/** A stand-in for Android's call log, so the "YES only after a call" rule can be checked. */
-class FakeCallLog : ContentProvider() {
-    companion object { val rows = mutableListOf<CallCheck.Call>() }
-    override fun onCreate() = true
-    override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?): Cursor {
-        val m = MatrixCursor(arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.DATE, CallLog.Calls.DURATION))
-        val since = args?.firstOrNull()?.toLongOrNull() ?: 0L
-        rows.filter { it.startedAt >= since }.forEach { m.addRow(arrayOf<Any>(it.number, it.startedAt, it.durationSec)) }
-        return m
-    }
-    override fun getType(uri: Uri): String? = null
-    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
-    override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = 0
-    override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?) = 0
 
     // ------------------------------------------------------------------ Phase 2
 
@@ -487,6 +471,22 @@ class FakeCallLog : ContentProvider() {
         assertTrue(shown.joinToString(), shown.any { it.startsWith("Case ") })
         assertTrue(shown.any { it.contains("I paid a scammer") })
     }
+}
+
+/** A stand-in for Android's call log, so the "YES only after a call" rule can be checked. */
+class FakeCallLog : ContentProvider() {
+    companion object { val rows = mutableListOf<CallCheck.Call>() }
+    override fun onCreate() = true
+    override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?): Cursor {
+        val m = MatrixCursor(arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.DATE, CallLog.Calls.DURATION))
+        val since = args?.firstOrNull()?.toLongOrNull() ?: 0L
+        rows.filter { it.startedAt >= since }.forEach { m.addRow(arrayOf<Any>(it.number, it.startedAt, it.durationSec)) }
+        return m
+    }
+    override fun getType(uri: Uri): String? = null
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = 0
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?) = 0
 }
 
 /** Builds a GSM SMS-DELIVER PDU (7-bit text), as a phone receives from the network. */
