@@ -246,4 +246,14 @@ class SecurityRulesTest {
         assertEquals(30L * 60 * 1000, PinLockout.lockMs(15))
         assertEquals(30L * 60 * 1000, PinLockout.lockMs(500))
     }
+
+    @Test fun urgentAlertsGetTheirOwnAllowance() {
+        val log = (1..SmsLimiter.PER_NUMBER).map { Sent("1", it, 1_000L * it) }
+        assertEquals(Decision.NUMBER_LIMIT, SmsLimiter.decide(log, "1", "new", 10_000))
+        assertEquals(Decision.SEND, SmsLimiter.decide(log, "1", "new", 10_000, urgent = true))
+        val day = (1..SmsLimiter.PER_DAY).map { Sent("n$it", it, 1_000L) }
+        assertEquals(Decision.DAILY_LIMIT, SmsLimiter.decide(day, "x", "new", 2_000))
+        assertEquals(Decision.SEND, SmsLimiter.decide(day, "x", "new", 2_000, urgent = true))
+        assertTrue("ALERT" in SmsLimiter.URGENT && "CASE" in SmsLimiter.URGENT && "DAILY_OK" !in SmsLimiter.URGENT)
+    }
 }

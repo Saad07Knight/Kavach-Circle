@@ -374,4 +374,16 @@ class ZeroTrustTest {
         assertTrue(r.contains("PASSED"))
         assertFalse(r.contains("http"))
     }
+
+    @Test fun pinnedQuorumCannotDropWhenGuardiansLeave() {
+        val yes = Quorum.Vote("1", yes = true, signed = true, calledFirst = true)
+        // Two were needed when sent; one guardian has since left.
+        assertEquals(Quorum.Status.APPROVED, Quorum.status(50_000_00L, listOf(yes), 1, Quorum.Mode.HYBRID))
+        assertEquals(Quorum.Status.WAITING, Quorum.status(50_000_00L, listOf(yes), 1, Quorum.Mode.HYBRID, pinned = 2))
+    }
+
+    @Test fun keyAfterARevokedOneRestartsTheWait() {
+        assertTrue(Pairing.rekeyResetsWait("", "new", hadKeyBefore = true))
+        assertFalse(Pairing.rekeyResetsWait("", "new", hadKeyBefore = false))
+    }
 }

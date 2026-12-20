@@ -471,16 +471,103 @@ class AppFlowTest {
         assertTrue(shown.joinToString(), shown.any { it.startsWith("Case ") })
         assertTrue(shown.any { it.contains("I paid a scammer") })
     }
+
+    // ------------------------------------------------------------------ audit fixes
+
+    @Test fun approvedYesExpiresAfterTenMinutes() {
+        victim()
+        activeGuardian("Ravi", ravi)
+        Approvals.request(c, 2_000_00L, "shop@upi", "PhonePe", 35)
+        calledBy(ravi)
+        receive(ravi, "YES ${codeIn(lastTo(ravi))}")
+        assertEquals(Engine.APPROVAL_YES, Prefs.approvalState(c))
+        waitOut(Prefs.APPROVED_TTL_MS + 1000)
+        assertEquals(Engine.APPROVAL_NONE, Prefs.approvalState(c))
+    }
+
+    @Test fun guardianLeavingCannotLowerTheYesesNeeded() {
+        victim()
+        activeGuardian("Ravi", ravi)
+        activeGuardian("Meera", meera)
+        val kr = ecKeys(); val km = ecKeys()
+        Prefs.pairGuardian(c, ravi, B64.enc(kr.public.encoded))
+        Prefs.pairGuardian(c, meera, B64.enc(km.public.encoded))
+        assertTrue(Approvals.request(c, 50_000_00L, "safe.rbi@upi", "PhonePe", 40) is Approvals.Start.Sent)
+        val parsed = Payment.parseRequestSms(lastTo(ravi))!!
+        calledBy(ravi)
+        // A scammer spoofs STOP from Meera's number, then gets Ravi's single signed YES.
+        receive(meera, "STOP")
+        receive(ravi, SignedReply.build(true, parsed.id, sign(kr, Payment.signedText(me, parsed, true))))
+        assertEquals("still needs two", Engine.APPROVAL_WAITING, Prefs.approvalState(c))
+    }
+
+    @Test fun callBeforeTheRequestNeverCountsEvenIfTheClockMovesBack() {
+        victim()
+        activeGuardian("Ravi", ravi)
+        Robolectric.setupContentProvider(FakeCallLog::class.java, CallLog.AUTHORITY)
+        // An earlier call with Ravi, logged before the request...
+        FakeCallLog.rows.add(CallCheck.Call("+91$ravi", System.currentTimeMillis() + 60_000, 120))
+        Approvals.request(c, 2_000_00L, "shop@upi", "PhonePe", 35)
+        receive(ravi, "YES ${codeIn(lastTo(ravi))}")
+        Approvals.refresh(c)
+        // ...looks newer than the request by its time stamp, but is older by row: it does not count.
+        assertEquals(Engine.APPROVAL_WAITING, Prefs.approvalState(c))
+        calledBy(ravi)
+        Approvals.refresh(c)
+        assertEquals(Engine.APPROVAL_YES, Prefs.approvalState(c))
+    }
+
+    @Test fun newKeyAfterLostStillRestartsTheWait() {
+        victim()
+        activeGuardian("Ravi", ravi)
+        Prefs.pairGuardian(c, ravi, B64.enc(ecKeys().public.encoded))
+        receive(ravi, "LOST")
+        Prefs.pairGuardian(c, ravi, B64.enc(ecKeys().public.encoded))
+        assertFalse("a key after LOST waits 24 hours", Prefs.isActive(c, Prefs.guardianByPhone(c, ravi)!!))
+    }
+
+    @Test fun firstEverKeyDoesNotRestartTheWait() {
+        victim()
+        activeGuardian("Ravi", ravi)
+        Prefs.pairGuardian(c, ravi, B64.enc(ecKeys().public.encoded))
+        assertTrue(Prefs.isActive(c, Prefs.guardianByPhone(c, ravi)!!))
+    }
+
+    @Test fun scamAlertStillReachesAGuardianAfterABusyTenMinutes() {
+        victim()
+        activeGuardian("Ravi", ravi)
+        sent.clear()
+        repeat(SmsLimiter.PER_NUMBER) { Messenger.sms(c, ravi, "S.P.D: reply $it") }
+        assertFalse(Messenger.sms(c, ravi, "S.P.D: one more ordinary reply"))
+        Messenger.toGuardians(c, "ALERT", 31, "PhonePe")
+        assertTrue(sent.any { it.first == ravi && it.second.contains("ALERT:") })
+    }
+
+    @Test fun otpAtTheVeryStartOfACallIsKept() {
+        victim()
+        val am = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        am.mode = AudioManager.MODE_IN_CALL
+        // The engine has not ticked since the call began.
+        receive("5676791", "Your OTP for UPI transaction of Rs 50000 is 482913. Do not share.")
+        assertTrue(Engine.onCall())
+        assertTrue(Engine.otpDuringCall)
+        am.mode = AudioManager.MODE_NORMAL
+    }
 }
 
 /** A stand-in for Android's call log, so the "YES only after a call" rule can be checked. */
 class FakeCallLog : ContentProvider() {
     companion object { val rows = mutableListOf<CallCheck.Call>() }
     override fun onCreate() = true
+    /** Row ids count up from 1 in the order rows were added, as Android's call log does. */
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?): Cursor {
+        if (projection?.toList() == listOf(CallLog.Calls._ID)) {
+            return MatrixCursor(arrayOf(CallLog.Calls._ID)).apply { if (rows.isNotEmpty()) addRow(arrayOf<Any>(rows.size.toLong())) }
+        }
         val m = MatrixCursor(arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.DATE, CallLog.Calls.DURATION))
-        val since = args?.firstOrNull()?.toLongOrNull() ?: 0L
-        rows.filter { it.startedAt >= since }.forEach { m.addRow(arrayOf<Any>(it.number, it.startedAt, it.durationSec)) }
+        val since = args?.getOrNull(0)?.toLongOrNull() ?: 0L
+        val afterId = args?.getOrNull(1)?.toLongOrNull() ?: -1L
+        rows.forEachIndexed { i, it -> if (it.startedAt >= since && i + 1L > afterId) m.addRow(arrayOf<Any>(it.number, it.startedAt, it.durationSec)) }
         return m
     }
     override fun getType(uri: Uri): String? = null
