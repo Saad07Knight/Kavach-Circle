@@ -38,6 +38,14 @@ jobs:
           done
           echo "$SIGNING_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/release.keystore"
           echo "SIGNING_STORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
+          # Phase 2 tamper check: the app compares its own signing certificate with this digest.
+          if CERT=$(keytool -exportcert -keystore "$RUNNER_TEMP/release.keystore" -alias "$SIGNING_KEY_ALIAS" \
+                -storepass:env SIGNING_STORE_PASSWORD | sha256sum | cut -d' ' -f1) && [ ${#CERT} -eq 64 ]; then
+            echo "SPD_CERT_SHA256=$CERT" >> "$GITHUB_ENV"
+            echo "Release certificate SHA-256: $CERT"
+          else
+            echo "::warning::Could not read the release certificate; the in-app tamper check is skipped for this build."
+          fi
 
       - name: Build the release APK
         env:
@@ -56,6 +64,18 @@ jobs:
           DEMO=app/build/outputs/apk/demo/app-demo.apk
           "$APKSIGNER" verify --print-certs "$DEMO"
           cp "$DEMO" SPD-demo.apk
+          # The certificate baked into the app must be the one the APKs are really signed with,
+          # or every real phone would fail its tamper check.
+          if [ -n "${SPD_CERT_SHA256:-}" ]; then
+            for f in "$APK" "$DEMO"; do
+              GOT=$("$APKSIGNER" verify --print-certs "$f" | grep -m1 'certificate SHA-256 digest' | awk '{print $NF}')
+              if [ "$GOT" != "$SPD_CERT_SHA256" ]; then
+                echo "::error::$f is signed with $GOT but the app expects $SPD_CERT_SHA256"
+                exit 1
+              fi
+            done
+            echo "Tamper-check certificate matches both APKs."
+          fi
 
       - name: Write SHA-256 checksums
         run: |

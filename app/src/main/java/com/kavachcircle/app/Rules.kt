@@ -95,19 +95,22 @@ object GuardianReply {
     }
 }
 
-/** Guardian opt-in and opt-out by SMS: "JOIN 482193" to agree, "STOP" to leave. */
+/** Guardian opt-in and opt-out by SMS: "JOIN 482193" to agree, "STOP" to leave, "LOST" to revoke a lost phone's key. */
 object GuardianCommand {
     sealed class Command {
         data class Join(val code: String) : Command()
         object Stop : Command()
+        object Lost : Command()
     }
 
     private val JOIN = Regex("^\\s*join\\b[\\s.,!:-]*(\\d*)", RegexOption.IGNORE_CASE)
     private val STOP = Regex("^\\s*(stop|leave)\\s*[.!]*\\s*$", RegexOption.IGNORE_CASE)
+    private val LOST = Regex("^\\s*(lost|lost phone|stolen)\\s*[.!]*\\s*$", RegexOption.IGNORE_CASE)
 
     fun parse(body: String): Command? {
         JOIN.find(body)?.let { return Command.Join(it.groupValues[1]) }
         if (STOP.matches(body)) return Command.Stop
+        if (LOST.matches(body)) return Command.Lost
         return null
     }
 
@@ -316,7 +319,10 @@ object SmsText {
                 (if (needed > 1) " $needed guardians must agree." else "") + " Your YES counts only after you call."
             "RISK" -> "$PREFIX ALERT: $n's phone has shown scam warning signs over the last few hours ($target). Call $n now on $ph."
             "DAILY_OK" -> "$PREFIX daily check: protection is ON for $n. $target If this message stops coming, call $n: the app may have been switched off."
-            "PAIRED" -> "$PREFIX: your S.P.D app is now paired with $n's phone. Safety code $target. Large payments now need your fingerprint."
+            "CASE" -> "$PREFIX ALERT: $n may have been scammed. $target Call $n now on $ph."
+            "INTEGRITY" -> "$PREFIX ALERT: $n's phone failed a safety check ($target). Only fingerprint approvals from the S.P.D app count now. Call $ph."
+            "LOST_OK" -> "$PREFIX: your old phone's key was removed from $n's S.P.D. Pair your new phone with $n in person."
+            "PAIRED" -> "$PREFIX: your S.P.D app is now paired with $n's phone. Safety code $target. Large payments now need your fingerprint. Lost this phone? Text LOST to $ph."
             "ALERT" -> "$PREFIX ALERT: $n has been on a call for $mins min, opened $app and just got a bank OTP. This looks like a digital arrest scam. Call $n now on $ph."
             "HELP" -> "$PREFIX: $n needs you now. They tapped \"Call my family\" during a $mins-min call while opening $app. Call $ph."
             "APPROVE_REQ" -> "$PREFIX: $n wants to pay using $app during a $mins-min call. Reply YES $code to allow or NO $code to block. The code is yours only. If unsure, call $ph first."

@@ -20,7 +20,8 @@ import java.util.Locale
  * guardian has spoken to the person on the phone.
  */
 object Approvals {
-    val MODE = Quorum.Mode.HYBRID
+    /** Hybrid normally; strict (signed approvals only) on a phone that failed the integrity check. */
+    fun mode(c: Context): Quorum.Mode = Integrity.mode(Prefs.integrityLevel(c) ?: Integrity.Level.OK, Quorum.Mode.HYBRID)
 
     sealed class Start {
         data class Sent(val needed: Int, val large: Boolean) : Start()
@@ -34,10 +35,10 @@ object Approvals {
         if (gs.isEmpty()) return Start.NoGuardians
         val need = Quorum.needed(amountPaise, gs.size)
         val paired = gs.count { it.paired }
-        if (!Quorum.reachable(amountPaise, gs.size, paired, MODE)) return Start.NeedPaired(need, paired)
+        if (!Quorum.reachable(amountPaise, gs.size, paired, mode(c))) return Start.NeedPaired(need, paired)
         val req = Payment.Request(Payment.newId(), amountPaise, Payment.cleanPayee(payee), app)
         val codes = gs.associate { it.phone to Crypto.approvalCode() }
-        val smsYes = !Quorum.mustBeSigned(amountPaise, MODE)
+        val smsYes = !Quorum.mustBeSigned(amountPaise, mode(c))
         // nosemgrep: spd-wall-clock-security-timer -- compared with call-log times, which Android stores on the wall clock
         Prefs.startApproval(c, req, codes, System.currentTimeMillis())
         gs.forEach {
@@ -77,7 +78,7 @@ object Approvals {
         val me = Prefs.name(c).ifBlank { "your family member" }
         val msg = when {
             !yes -> "${SMS_PREFIX}: got your NO. $me has been told not to pay."
-            !signed && Quorum.mustBeSigned(req.amountPaise, MODE) ->
+            !signed && Quorum.mustBeSigned(req.amountPaise, mode(c)) ->
                 "${SMS_PREFIX}: a payment of ${Money.format(req.amountPaise)} needs a fingerprint approval in the S.P.D app. Your SMS YES was not counted. Reply NO ${Prefs.approvalCodeFor(c, g.phone)} to block it."
             !called -> "${SMS_PREFIX}: got your YES. It counts once you have called $me and talked for at least ${CallCheck.MIN_TALK_SEC} seconds. Call ${Prefs.phone(c)} now."
             else -> "${SMS_PREFIX}: got your YES."
@@ -100,9 +101,9 @@ object Approvals {
         }
         val active = Prefs.activeGuardians(c)
         val names = { pred: (Quorum.Vote) -> Boolean -> votes.filter(pred).mapNotNull { v -> active.firstOrNull { it.phone == v.phone }?.name ?: Prefs.guardianByPhone(c, v.phone)?.name }.joinToString(" and ") }
-        when (Quorum.status(req.amountPaise, votes, active.size, MODE)) {
+        when (Quorum.status(req.amountPaise, votes, active.size, mode(c))) {
             Quorum.Status.APPROVED -> {
-                val by = names { Quorum.counts(it, req.amountPaise, MODE) }
+                val by = names { Quorum.counts(it, req.amountPaise, mode(c)) }
                 EvidenceLog.add(c, "APPROVED", "Request ${req.id} approved by $by")
                 Engine.onApproval(c, true, by)
             }
@@ -121,11 +122,11 @@ object Approvals {
         val active = Prefs.activeGuardians(c)
         val need = Quorum.needed(req.amountPaise, active.size)
         val votes = Prefs.votes(c)
-        val counted = votes.count { Quorum.counts(it, req.amountPaise, MODE) }
+        val counted = votes.count { Quorum.counts(it, req.amountPaise, mode(c)) }
         val waitingCall = votes.filter { it.yes && !it.calledFirst }.mapNotNull { v -> active.firstOrNull { it.phone == v.phone }?.name }
         val sb = StringBuilder("Asking your family about ${Money.format(req.amountPaise)} to ${req.payee}. $counted of $need YES so far.")
         if (waitingCall.isNotEmpty()) sb.append(" ${waitingCall.joinToString(" and ")} said YES: pick up when they call, it counts after you talk.")
-        if (Quorum.mustBeSigned(req.amountPaise, MODE)) sb.append(" Large payment: guardians approve with their fingerprint in the S.P.D app.")
+        if (Quorum.mustBeSigned(req.amountPaise, mode(c))) sb.append(" Guardians approve with their fingerprint in the S.P.D app.")
         return sb.toString()
     }
 

@@ -168,6 +168,14 @@ Unit tests for these rules are in `app/src/test/java/com/kavachcircle/app/Securi
 
 Tests: `ZeroTrustTest.kt`.
 
+**Phase 2: partner features** (details in [docs/security/PHASE-2.md](docs/security/PHASE-2.md)):
+
+- **Bank hold and 1930 report.** When all three signals fire, or the person taps *I paid a scammer*, S.P.D asks the bank to hold the payment, builds the 1930 complaint, logs both and texts the guardians. Bank, NPCI and 1930 sit behind small interfaces: the demo build uses a demo partner; the release build never fakes a hold and tells the person to call their bank and 1930, with the report ready to share.
+- **Phone check.** Root, root apps, a modified (re-signed) app and debugging mark the phone unsafe. Then only fingerprint-signed approvals count, and guardians get one SMS.
+- **Key lifecycle.** Guardian keys renew at 6 months and expire at 12. A guardian who loses their phone texts **LOST** to revoke its key at once, then pairs the new phone in person.
+
+Tests: `Phase2Test.kt`, plus Phase 2 flows in `AppFlowTest.kt`.
+
 ---
 
 ## How it works
@@ -185,6 +193,8 @@ Code map (`app/src/main/java/com/kavachcircle/app/`):
 - `AlertActivity.kt`: the guardian's full-screen alert, with auto-call
 - `Messenger.kt`: the SMS alerts and YES/NO approval replies
 - `Crypto.kt`: PIN hashing and one-time approval codes
+- `Phase2.kt`: Phase 2 rules (bank hold, 1930 report, phone check, key lifecycle), no Android code, unit tested
+- `Partners.kt`: the golden-hour response and the on-phone integrity check
 - `ZeroTrust.kt`: Wave 2 rules (pairing, signatures, quorum, risk score, evidence log), no Android code, unit tested
 - `Approvals.kt`: payment approvals on the protected phone, call-log check, evidence log
 - `Keys.kt`: keystore keys and encrypted storage
@@ -195,7 +205,7 @@ Code map (`app/src/main/java/com/kavachcircle/app/`):
 ## Known limits
 
 - **The pause screen is a full screen of its own, not a floating overlay.** Many UPI apps hide floating overlays to block overlay attacks, but they can't stop another app's screen from opening on top.
-- **The app can't stop a payment inside Google Pay.** It pauses the person, pulls the family in and asks for approval. A hard bank-side hold needs a bank API (Phase 2 of the roadmap).
+- **The app can't stop a payment inside Google Pay.** It pauses the person, pulls the family in and asks for approval. A hard bank-side hold needs a bank or NPCI partner; the hold interface and a demo partner are built (Phase 2).
 - **Alerts cost one SMS each** on the protected person's plan.
 - **Alerts are plain SMS so any phone can read them.** Approvals are accepted only from an active guardian's number, only with that guardian's 6-digit code for the request, and only while it is waiting (up to 30 minutes). SMS sender numbers can be spoofed, which the per-guardian code guards against for small payments; large payments need fingerprint-signed approvals from paired guardian phones (Wave 2).
 - **It runs on Android 8 and above. iPhone doesn't allow these signals.**
