@@ -644,7 +644,7 @@ class MainActivity : AppCompatActivity() {
             add(c)
         }
         if (gs.isEmpty()) add(Ui.card(this).apply { addView(Ui.text(this@MainActivity, "No guardians yet.", 14f, Ui.MUTED)) })
-        if (gs.any { !it.joined }) add(Ui.text(this, smsHealthText(), 12f, Ui.MUTED).apply {
+        if (gs.any { !it.joined }) add(Ui.text(this, smsHealthText() + " Build ${BuildConfig.VERSION_CODE}.", 12f, Ui.MUTED).apply {
             setPadding(0, Ui.dp(this@MainActivity, 8), 0, 0)
         })
         add(Ui.button(this, "Add a guardian", Ui.CYAN, Ui.DARK) { addGuardianDialog() })
