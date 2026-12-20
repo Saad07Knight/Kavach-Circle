@@ -42,9 +42,6 @@ jobs:
           name: verification-metadata
           path: gradle/verification-metadata.xml
 
-      - name: TEMP list attest-build-provenance tags
-        run: git ls-remote --tags https://github.com/actions/attest-build-provenance | grep -E 'refs/tags/v4[.0-9]*(\^\{\})?$' | tail -12
-
       - name: Run unit tests
         run: gradle testDebugUnitTest --no-daemon --stacktrace
 
