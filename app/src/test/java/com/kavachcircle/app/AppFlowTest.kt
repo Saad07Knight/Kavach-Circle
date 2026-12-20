@@ -62,9 +62,10 @@ class AppFlowTest {
         Engine.otpDuringCall = false
         Engine.pauseCleared = false
         FakeCallLog.rows.clear()
+        FakeSmsInbox.rows.clear()
         MainActivity.unlocked = false
         DeviceCheck.signalsForTest = Integrity.Signals()
-        shadowOf(c).grantPermissions(Manifest.permission.SEND_SMS, Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_CALL_LOG)
+        shadowOf(c).grantPermissions(Manifest.permission.SEND_SMS, Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_SMS, Manifest.permission.READ_CALL_LOG)
     }
 
     @After fun tearDown() { Messenger.sentForTest = null; DeviceCheck.signalsForTest = null }
@@ -180,6 +181,72 @@ class AppFlowTest {
         waitOut(Prefs.newGuardianDelayMs(c) + 1000)
         a.nav("guardians")
         assertTrue(texts(a.window.decorView).any { it.contains("active ✓") })
+    }
+
+    // ---- the JOIN bug on real phones: replies typed differently, or never passed to the app live ----
+
+    @Test fun joinWithoutSpaceOrWithSpacedCodeWorks() {
+        victim()
+        val g = Prefs.addGuardian(c, "Ravi", ravi)
+        receive(ravi, "JOIN${g.joinCode}")
+        assertTrue(Prefs.guardianByPhone(c, ravi)!!.joined)
+        val m = Prefs.addGuardian(c, "Meera", meera)
+        receive(meera, "Join: ${m.joinCode.take(3)} ${m.joinCode.drop(3)}")
+        assertTrue(Prefs.guardianByPhone(c, meera)!!.joined)
+    }
+
+    @Test fun replyWithJustTheCodeOrYesAndCodeJoins() {
+        victim()
+        val g = Prefs.addGuardian(c, "Ravi", ravi)
+        receive(ravi, g.joinCode)
+        assertTrue("bare code", Prefs.guardianByPhone(c, ravi)!!.joined)
+        val m = Prefs.addGuardian(c, "Meera", meera)
+        receive(meera, "Yes ${m.joinCode}")
+        assertTrue("YES with the invite code", Prefs.guardianByPhone(c, meera)!!.joined)
+    }
+
+    @Test fun replyWithoutTheCodeGetsTheCodeBack() {
+        victim()
+        val g = Prefs.addGuardian(c, "Ravi", ravi)
+        receive(ravi, "Sure, happy to help")
+        assertFalse(Prefs.guardianByPhone(c, ravi)!!.joined)
+        assertTrue(lastTo(ravi), lastTo(ravi).contains("reply JOIN ${g.joinCode}"))
+    }
+
+    /** The phone did not pass the SMS to S.P.D (auto-start blocked); the reply is in the inbox and is found on open. */
+    @Test fun joinMissedLiveIsFoundInInboxWhenAppOpens() {
+        victim()
+        val g = Prefs.addGuardian(c, "Ravi", ravi)
+        Robolectric.setupContentProvider(FakeSmsInbox::class.java, "sms")
+        FakeSmsInbox.rows.add("+91$meera" to "JOIN ${g.joinCode}") // wrong number: ignored
+        assertTrue(JoinSweep.run(c).isEmpty())
+        FakeSmsInbox.rows.add("+91 ${ravi.take(5)} ${ravi.drop(5)}" to "JOIN ${g.joinCode}")
+        MainActivity.unlocked = true
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        assertTrue(Prefs.guardianByPhone(c, ravi)!!.joined)
+        a.nav("guardians")
+        assertTrue(texts(a.window.decorView).any { it.contains("agreed ✓") })
+        assertTrue(lastTo(ravi).contains("You are now Asha's guardian"))
+    }
+
+    @Test fun inboxWithoutTheRightCodeJoinsNobody() {
+        victim()
+        Prefs.addGuardian(c, "Ravi", ravi)
+        Robolectric.setupContentProvider(FakeSmsInbox::class.java, "sms")
+        FakeSmsInbox.rows.add("+91$ravi" to "JOIN 000000")
+        assertTrue(JoinSweep.run(c).isEmpty())
+        assertFalse(Prefs.guardianByPhone(c, ravi)!!.joined)
+    }
+
+    /** A chat (RCS) or WhatsApp reply never reaches an SMS app: the person types the code instead. */
+    @Test fun typedCodeJoinsOnlyWhenItMatches() {
+        victim()
+        val g = Prefs.addGuardian(c, "Ravi", ravi)
+        assertFalse(Messenger.acceptJoinCode(c, ravi, "000000", "typed"))
+        assertFalse(Prefs.guardianByPhone(c, ravi)!!.joined)
+        assertTrue(Messenger.acceptJoinCode(c, ravi, g.joinCode, "typed"))
+        assertTrue(Prefs.guardianByPhone(c, ravi)!!.joined)
+        assertFalse("only once", Messenger.acceptJoinCode(c, ravi, g.joinCode, "typed"))
     }
 
     @Test fun stopRemovesGuardian() {
@@ -570,6 +637,18 @@ class FakeCallLog : ContentProvider() {
         rows.forEachIndexed { i, it -> if (it.startedAt >= since && i + 1L > afterId) m.addRow(arrayOf<Any>(it.number, it.startedAt, it.durationSec)) }
         return m
     }
+    override fun getType(uri: Uri): String? = null
+    override fun insert(uri: Uri, values: ContentValues?): Uri? = null
+    override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = 0
+    override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?) = 0
+}
+
+/** A stand-in for the phone's SMS inbox: (address, body) rows, newest last. */
+class FakeSmsInbox : ContentProvider() {
+    companion object { val rows = mutableListOf<Pair<String, String>>() }
+    override fun onCreate() = true
+    override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?): Cursor =
+        MatrixCursor(arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY)).apply { rows.asReversed().forEach { addRow(arrayOf<Any>(it.first, it.second)) } }
     override fun getType(uri: Uri): String? = null
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
     override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = 0

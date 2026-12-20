@@ -103,12 +103,13 @@ object GuardianCommand {
         object Lost : Command()
     }
 
-    private val JOIN = Regex("^\\s*join\\b[\\s.,!:-]*(\\d*)", RegexOption.IGNORE_CASE)
+    // "JOIN 482193", "join482193", "Join: 482 193", "JOIN #482193"
+    private val JOIN = Regex("^\\s*join(?![a-z])[\\s.,!:#-]*([\\d ]*)", RegexOption.IGNORE_CASE)
     private val STOP = Regex("^\\s*(stop|leave)\\s*[.!]*\\s*$", RegexOption.IGNORE_CASE)
     private val LOST = Regex("^\\s*(lost|lost phone|stolen)\\s*[.!]*\\s*$", RegexOption.IGNORE_CASE)
 
     fun parse(body: String): Command? {
-        JOIN.find(body)?.let { return Command.Join(it.groupValues[1]) }
+        JOIN.find(body)?.let { return Command.Join(it.groupValues[1].filter { ch -> ch.isDigit() }) }
         if (STOP.matches(body)) return Command.Stop
         if (LOST.matches(body)) return Command.Lost
         return null
@@ -116,6 +117,16 @@ object GuardianCommand {
 
     /** JOIN only counts with the code from that guardian's own invite SMS. */
     fun joinAccepted(code: String, expected: String): Boolean = expected.isNotEmpty() && code == expected
+
+    /**
+     * True if [body] carries [expected], the 6-digit code from that guardian's own invite, in any form:
+     * "482193", "482 193", "Yes 482193", "ok join 482193". Phones and people reword replies; the code
+     * itself is what proves the reply came from the invited number.
+     */
+    fun containsCode(body: String, expected: String): Boolean {
+        if (expected.length != 6) return false
+        return Regex("(?<!\\d)\\d{3} ?\\d{3}(?!\\d)").findAll(body).any { it.value.replace(" ", "") == expected }
+    }
 }
 
 /**

@@ -95,9 +95,12 @@ object Notify {
 /** Foreground service that runs the rule engine every 3 seconds on the protected phone. */
 class MonitorService : Service() {
     private val handler = Handler(Looper.getMainLooper())
+    private var ticks = 0
     private val loop = object : Runnable {
         override fun run() {
             try { Engine.tick(this@MonitorService) } catch (e: Exception) { Log.e("Kavach", "tick failed", e) }
+            // Once a minute, look in the SMS inbox for a guardian's JOIN that the phone did not pass on live.
+            if (ticks++ % 20 == 0) try { JoinSweep.run(this@MonitorService) } catch (e: Exception) { Log.e("Kavach", "join sweep failed", e) }
             handler.postDelayed(this, 3000)
         }
     }

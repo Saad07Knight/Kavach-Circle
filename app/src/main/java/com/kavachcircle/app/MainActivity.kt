@@ -54,6 +54,7 @@ class MainActivity : AppCompatActivity() {
         @androidx.annotation.VisibleForTesting internal var unlocked = false
         private var lastActive = 0L
         private val AUTH_PAGES = setOf("welcome", "signup", "signup2", "login")
+        private val SMS_PERMS = listOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.SEND_SMS, Manifest.permission.READ_SMS)
         /** The all-permissions screen is offered once per app start while something is missing. */
         private var setupOffered = false
     }
@@ -163,6 +164,8 @@ class MainActivity : AppCompatActivity() {
         handler.removeCallbacks(liveLoop)
         handler.post(liveLoop)
         Prefs.listen(this, prefsListener)
+        // A guardian's JOIN the phone did not pass on live (auto-start blocked, app closed) is still in the inbox.
+        if (accountReady() && JoinSweep.anyWaiting(this)) JoinSweep.run(this).forEach { toast("$it agreed to be your guardian ✓") }
         // Back from a Settings screen during "Allow everything": open the next one.
         resumed = true
         if (walking && page == "setup") handler.postDelayed({ if (walking && resumed) nextSpecial() }, 600)
@@ -631,6 +634,8 @@ class MainActivity : AppCompatActivity() {
             c.addView(r)
             if (g.joined) c.addView(Ui.small(this, if (g.paired) "Pair a new phone by QR" else "Pair in person by QR", Ui.CYAN) { startPairing(g) })
             if (g.paired) c.addView(Ui.small(this, "Lost their phone? Unpair") { unpairDialog(g) })
+            if (!g.joined) c.addView(Ui.small(this, "They replied? Check now", Ui.CYAN) { checkJoin(g) })
+            if (!g.joined) c.addView(Ui.small(this, "Type the code they sent") { typeJoinCode(g) })
             if (!g.joined) c.addView(Ui.small(this, "Resend invite") {
                 Prefs.ensureJoinCode(this, g.phone)?.let { Messenger.sms(this, it.phone, Messenger.text(this, "ADDED", code = it.joinCode)) }
                 toast("Invite sent again to ${g.name}")
@@ -967,9 +972,9 @@ class MainActivity : AppCompatActivity() {
     private fun notifAccess() = NotificationManagerCompat.getEnabledListenerPackages(this).contains(packageName)
 
     private fun smsPerm() = Perm("SMS",
-        { granted(Manifest.permission.RECEIVE_SMS) && granted(Manifest.permission.SEND_SMS) },
-        { permReq.launch(arrayOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.SEND_SMS)) },
-        listOf(Manifest.permission.RECEIVE_SMS, Manifest.permission.SEND_SMS))
+        { SMS_PERMS.all { granted(it) } },
+        { permReq.launch(SMS_PERMS.toTypedArray()) },
+        SMS_PERMS)
 
     private fun callPerm() = Perm("Phone calls",
         { granted(Manifest.permission.CALL_PHONE) },
@@ -1397,6 +1402,36 @@ class MainActivity : AppCompatActivity() {
                 toast(if (k?.held == true) "Hold requested · ${k.holdRef}. Now call 1930." else "Call your bank and 1930 now.")
                 build(false)
                 open(Intent(Intent.ACTION_DIAL, Uri.parse("tel:1930")))
+            }
+            .setNegativeButton("Cancel", null).show()
+    }
+
+    /** Looks for the guardian's reply in the SMS inbox at once, and says what to do if it is not there. */
+    private fun checkJoin(g: Guardian) {
+        if (!SMS_PERMS.all { granted(it) }) { permReq.launch(SMS_PERMS.toTypedArray()); return }
+        if (JoinSweep.run(this).isNotEmpty()) { toast("${g.name} agreed ✓"); build(true); return }
+        AlertDialog.Builder(this).setTitle("No reply from ${g.name} yet")
+            .setMessage("Ask them to send a normal SMS (not chat or WhatsApp) to your number:\n\nJOIN ${g.joinCode}\n\nIf they replied in chat or WhatsApp, tap \"Type the code they sent\".")
+            .setPositiveButton("OK", null).show()
+    }
+
+    /**
+     * For a reply S.P.D cannot see: Google Messages "chat" (RCS) and WhatsApp replies never reach SMS apps.
+     * The person types the 6-digit code the guardian sent back. The 24-hour wait still applies.
+     */
+    private fun typeJoinCode(g: Guardian) {
+        val code = Ui.edit(this, "6-digit code", android.text.InputType.TYPE_CLASS_NUMBER)
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@MainActivity, 20), Ui.dp(this@MainActivity, 8), Ui.dp(this@MainActivity, 20), 0)
+            addView(code)
+        }
+        AlertDialog.Builder(this).setTitle("Code from ${g.name}").setView(box)
+            .setPositiveButton("OK") { _, _ ->
+                val typed = code.text.toString().filter { it.isDigit() }
+                if (Messenger.acceptJoinCode(this, g.phone, typed, "code typed in by the person")) {
+                    toast("${g.name} agreed ✓"); build(true)
+                } else toast("That code does not match. Check their reply, or resend the invite.")
             }
             .setNegativeButton("Cancel", null).show()
     }
