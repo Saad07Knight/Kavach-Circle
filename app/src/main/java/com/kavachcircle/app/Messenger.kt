@@ -147,6 +147,8 @@ object Messenger {
      */
     fun onVictimSms(c: Context, from: String, body: String): Boolean {
         val g = Prefs.guardianByPhone(c, from) ?: return false
+        // Not joined yet: any reply that carries their own invite code is their YES ("482193", "Yes 482193", "join482193").
+        if (!g.joined && GuardianCommand.containsCode(body, g.joinCode)) { onJoin(c, g, g.joinCode); return true }
         SignedReply.parse(body)?.let { signed ->
             if (!Prefs.isActive(c, g)) {
                 sms(c, g.phone, "$PREFIX: you can approve things once you have joined and your 24-hour wait is over.")
@@ -161,7 +163,12 @@ object Messenger {
             GuardianCommand.Command.Lost -> { onLost(c, g); return true }
             null -> {}
         }
-        val reply = GuardianReply.parse(body) ?: return false
+        val reply = GuardianReply.parse(body)
+        if (reply == null) {
+            if (g.joined || g.joinCode.isEmpty()) return false
+            sms(c, g.phone, "$PREFIX: to agree, reply JOIN ${g.joinCode}")
+            return true
+        }
         if (!Prefs.isActive(c, g)) {
             sms(c, g.phone, if (!g.joined) "$PREFIX: you are not a guardian yet. Reply JOIN with the code from your invite first."
                 else "$PREFIX: you can approve things once your 24-hour wait as a new guardian is over.")
@@ -198,6 +205,19 @@ object Messenger {
             sms(c, g.phone, "$PREFIX: got your NO. Nothing was changed.")
             Notify.info(c, "${g.name} said no", if (ch.kind == Prefs.CHANGE_RESET) "S.P.D was not reset." else "The guardian was not removed.")
         }
+    }
+
+    /**
+     * Agreement that reached the phone some other way than a live SMS broadcast: found in the SMS inbox
+     * ([JoinSweep]) or typed in by the person after the guardian told them the code. Same code check as JOIN.
+     * Returns true if the guardian is now joined.
+     */
+    fun acceptJoinCode(c: Context, phone: String, code: String, how: String): Boolean {
+        val g = Prefs.guardianByPhone(c, phone) ?: return false
+        if (g.joined || !GuardianCommand.joinAccepted(code, g.joinCode)) return false
+        onJoin(c, g, code)
+        EvidenceLog.add(c, "GUARDIAN_JOINED", "${g.name} agreed ($how)")
+        return true
     }
 
     private fun onJoin(c: Context, g: Guardian, code: String) {

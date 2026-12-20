@@ -107,6 +107,8 @@ On first start, S.P.D shows one screen with an **Allow everything** button. It a
    - **Tamper alarm** (device admin): guardians are warned before the app can be uninstalled
    - **Battery**: keep the app running in the background
 3. Tap **Add a guardian**, then enter their name and number. They get an invite SMS and must reply **JOIN** with the 6-digit code in it. They start getting alerts 24 hours after being added (1 minute in demo mode). The SMS contains no link: S.P.D never sends links.
+   - The reply must be a normal **SMS**, not a chat (RCS) or WhatsApp message: Android does not give chat messages to other apps. If they replied in chat, tap **Type the code they sent** on the Guardians screen. If the app was closed when the SMS came, it finds the reply in the SMS inbox the next time it opens (or tap **They replied? Check now**).
+   - On Xiaomi, Oppo, Vivo, Realme and OnePlus phones, allow S.P.D to **auto-start** and set battery to **No restrictions**, or the phone may hold SMS back from it.
 4. Tap **Set PINs**: choose a normal PIN and a different **duress PIN**.
 5. Tap **Turn on protection**, then **Send a test SMS to my guardians**.
 

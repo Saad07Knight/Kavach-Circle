@@ -50,6 +50,23 @@ class SecurityRulesTest {
         assertEquals(Command.Join(""), GuardianCommand.parse("Join"))
     }
 
+    /** How guardians actually typed it on real phones. */
+    @Test fun joinIsReadHowPeopleTypeIt() {
+        assertEquals(Command.Join("482193"), GuardianCommand.parse("JOIN482193"))
+        assertEquals(Command.Join("482193"), GuardianCommand.parse("Join: 482 193"))
+        assertEquals(Command.Join("482193"), GuardianCommand.parse("join #482193"))
+        assertEquals(Command.Join("482193"), GuardianCommand.parse("JOIN 482193\n"))
+    }
+
+    @Test fun anyReplyWithTheInviteCodeCounts() {
+        assertTrue(GuardianCommand.containsCode("482193", "482193"))
+        assertTrue(GuardianCommand.containsCode("Yes 482193", "482193"))
+        assertTrue(GuardianCommand.containsCode("ok 482 193 done", "482193"))
+        assertFalse("a longer number is not the code", GuardianCommand.containsCode("94821930", "482193"))
+        assertFalse(GuardianCommand.containsCode("JOIN 111111", "482193"))
+        assertFalse("no invite was sent", GuardianCommand.containsCode("482193", ""))
+    }
+
     @Test fun stopAndLeaveAreParsed() {
         assertEquals(Command.Stop, GuardianCommand.parse("STOP"))
         assertEquals(Command.Stop, GuardianCommand.parse("leave."))

@@ -5,6 +5,8 @@
     <!-- Family link over SMS: no server, works without internet -->
     <uses-permission android:name="android.permission.RECEIVE_SMS" />
     <uses-permission android:name="android.permission.SEND_SMS" />
+    <!-- Finds a guardian's JOIN reply in the inbox when the phone did not pass the SMS to S.P.D live (OEM auto-start limits) -->
+    <uses-permission android:name="android.permission.READ_SMS" />
     <!-- One-tap call to family / guardian auto-call -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <!-- A guardian's YES counts only after they have called: checks the call log for a call with that guardian (Wave 2) -->
