@@ -1297,7 +1297,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
         val code = Pairing.safetyCode(card.publicKey)
-        val rekey = Pairing.rekeyResetsWait(g.publicKey, card.publicKey)
+        val rekey = Pairing.rekeyResetsWait(g.publicKey, card.publicKey, g.everPaired)
         AlertDialog.Builder(this).setTitle("Pair with ${g.name}?")
             .setMessage("Safety code: $code\n\nCheck that ${g.name}'s phone shows the same code." +
                 if (rekey) "\n\nThis replaces ${g.name}'s old key, so they wait 24 hours again before they can approve." else "")

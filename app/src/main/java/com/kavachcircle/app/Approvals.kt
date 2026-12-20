@@ -40,7 +40,7 @@ object Approvals {
         val codes = gs.associate { it.phone to Crypto.approvalCode() }
         val smsYes = !Quorum.mustBeSigned(amountPaise, mode(c))
         // nosemgrep: spd-wall-clock-security-timer -- compared with call-log times, which Android stores on the wall clock
-        Prefs.startApproval(c, req, codes, System.currentTimeMillis())
+        Prefs.startApproval(c, req, codes, System.currentTimeMillis(), need, newestCallId(c))
         gs.forEach {
             Messenger.sms(c, it.phone, SmsText.build(Prefs.name(c).ifBlank { "Your family member" }, Prefs.phone(c), "PAY_REQ", mins, app,
                 codes.getValue(it.phone), amount = Money.format(amountPaise), payee = req.payee, requestId = req.id, needed = need, smsYes = smsYes))
@@ -101,7 +101,7 @@ object Approvals {
         }
         val active = Prefs.activeGuardians(c)
         val names = { pred: (Quorum.Vote) -> Boolean -> votes.filter(pred).mapNotNull { v -> active.firstOrNull { it.phone == v.phone }?.name ?: Prefs.guardianByPhone(c, v.phone)?.name }.joinToString(" and ") }
-        when (Quorum.status(req.amountPaise, votes, active.size, mode(c))) {
+        when (Quorum.status(req.amountPaise, votes, active.size, mode(c), Prefs.approvalNeeded(c))) {
             Quorum.Status.APPROVED -> {
                 val by = names { Quorum.counts(it, req.amountPaise, mode(c)) }
                 EvidenceLog.add(c, "APPROVED", "Request ${req.id} approved by $by")
@@ -120,7 +120,7 @@ object Approvals {
     fun waitingText(c: Context): String {
         val req = Prefs.pendingPayment(c) ?: return ""
         val active = Prefs.activeGuardians(c)
-        val need = Quorum.needed(req.amountPaise, active.size)
+        val need = maxOf(Quorum.needed(req.amountPaise, active.size), Prefs.approvalNeeded(c))
         val votes = Prefs.votes(c)
         val counted = votes.count { Quorum.counts(it, req.amountPaise, mode(c)) }
         val waitingCall = votes.filter { it.yes && !it.calledFirst }.mapNotNull { v -> active.firstOrNull { it.phone == v.phone }?.name }
@@ -133,15 +133,36 @@ object Approvals {
     private fun talked(c: Context, phone: String): Boolean =
         CallCheck.talkedSince(recentCalls(c, Prefs.approvalSentWall(c)), phone, Prefs.approvalSentWall(c))
 
-    /** Calls in either direction since [since]. Empty without call-log permission, so a YES then waits (fails closed). */
+    private fun canReadCalls(c: Context) =
+        ContextCompat.checkSelfPermission(c, Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * The newest call-log row when a request is sent. Rows only ever get higher ids, so "after this row"
+     * still means "after the request" even if the phone's clock is moved back to make an older call look new.
+     */
+    fun newestCallId(c: Context): Long {
+        if (!canReadCalls(c)) return -1L
+        return try {
+            c.contentResolver.query(CallLog.Calls.CONTENT_URI, arrayOf(CallLog.Calls._ID), null, null, "${CallLog.Calls._ID} DESC")?.use { cur ->
+                val i = cur.getColumnIndex(CallLog.Calls._ID)
+                if (i >= 0 && cur.moveToFirst()) cur.getLong(i) else -1L
+            } ?: -1L
+        } catch (e: Exception) { -1L }
+    }
+
+    /**
+     * Calls in either direction since [since] (wall clock) that were also logged after the request (row id).
+     * Empty without call-log permission, so a YES then waits (fails closed).
+     */
     fun recentCalls(c: Context, since: Long): List<CallCheck.Call> {
-        if (ContextCompat.checkSelfPermission(c, Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED) return emptyList()
+        if (!canReadCalls(c)) return emptyList()
         val out = ArrayList<CallCheck.Call>()
+        val afterId = Prefs.approvalCallLogId(c)
         try {
             c.contentResolver.query(
                 CallLog.Calls.CONTENT_URI,
                 arrayOf(CallLog.Calls.NUMBER, CallLog.Calls.DATE, CallLog.Calls.DURATION),
-                "${CallLog.Calls.DATE} >= ?", arrayOf(since.toString()), null
+                "${CallLog.Calls.DATE} >= ? AND ${CallLog.Calls._ID} > ?", arrayOf(since.toString(), afterId.toString()), null
             )?.use { cur ->
                 while (cur.moveToNext()) out.add(CallCheck.Call(cur.getString(0) ?: "", cur.getLong(1), cur.getLong(2)))
             }

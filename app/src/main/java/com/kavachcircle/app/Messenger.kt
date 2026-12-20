@@ -38,9 +38,9 @@ object Messenger {
      * Sends one SMS if [SmsLimiter] allows it. Returns false if it was held back by the limit.
      * Failed sends are retried by [SmsSentReceiver].
      */
-    fun sms(c: Context, to: String, text: String): Boolean {
+    fun sms(c: Context, to: String, text: String, urgent: Boolean = false): Boolean {
         val num = Phone.norm(to)
-        val decision = SmsLimiter.decide(Prefs.smsLog(c), num, text, Prefs.now(c))
+        val decision = SmsLimiter.decide(Prefs.smsLog(c), num, text, Prefs.now(c), urgent)
         if (decision != SmsLimiter.Decision.SEND) {
             Log.w("Kavach", "SMS to $num not sent: $decision")
             return false
@@ -97,7 +97,8 @@ object Messenger {
     fun toGuardians(c: Context, type: String, mins: Int = 0, app: String = "", code: String = "", target: String = "") {
         val msg = text(c, type, mins, app, code, target)
         val gs = Prefs.activeGuardians(c)
-        gs.forEach { sms(c, it.phone, msg) }
+        val urgent = type in SmsLimiter.URGENT
+        gs.forEach { sms(c, it.phone, msg, urgent) }
         if (type != "TEST" && type != "DAILY_OK") EvidenceLog.add(c, "SMS_$type", "Sent to ${gs.size} guardian(s)" + if (app.isNotEmpty()) ", app: $app" else "")
     }
 

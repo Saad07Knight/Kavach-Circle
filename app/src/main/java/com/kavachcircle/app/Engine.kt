@@ -234,6 +234,8 @@ object Engine {
             Prefs.addRisk(c, Risk.Kind.OTP)
         }
         if (onCall() || inCall(c)) {
+            // Start the call first if the engine has not seen it yet, or starting it would wipe this signal.
+            if (!onCall()) tick(c)
             otpDuringCall = true
             tick(c)
         }

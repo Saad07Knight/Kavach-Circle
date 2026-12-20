@@ -24,6 +24,25 @@ jobs:
         with:
           gradle-version: "8.9"
 
+      # Manual runs only: rewrites gradle/verification-metadata.xml (the SHA-256 of every dependency Gradle
+      # downloads). Run this workflow by hand on a branch after changing or bumping a dependency, then commit
+      # the file from the "verification-metadata" artifact.
+      - name: Refresh dependency checksums (manual runs only)
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          gradle --write-verification-metadata sha256 testDebugUnitTest assembleDemo assembleRelease --no-daemon -q
+          echo "VERIFICATION_METADATA_BEGIN"
+          gzip -9c gradle/verification-metadata.xml | base64 -w0
+          echo
+          echo "VERIFICATION_METADATA_END"
+          git ls-remote --tags https://github.com/actions/attest-build-provenance | grep -E 'refs/tags/v[0-9]+(\.[0-9]+)*$' | tail -8
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'workflow_dispatch'
+        with:
+          name: verification-metadata
+          path: gradle/verification-metadata.xml
+
       - name: Run unit tests
         run: gradle testDebugUnitTest --no-daemon --stacktrace
 
