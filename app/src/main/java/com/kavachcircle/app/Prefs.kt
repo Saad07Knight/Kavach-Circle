@@ -34,7 +34,7 @@ object Prefs {
 
     /** Values that name people, numbers or what happened. They are encrypted on disk (see [SecureStore]). */
     private val SEALED = setOf("name", "phone", "guardians", "victimName", "victimPhone", "apCodes", "apReq", "apVotes", "apBy",
-        "chCodes", "chTarget", "smsLog", "alerts", "risk", "evidence", "gReq", "case")
+        "chCodes", "chTarget", "smsLog", "alerts", "risk", "evidence", "gReq", "case", "diag")
 
     /** Reads a sealed string. */
     private fun gs(c: Context, key: String, def: String = ""): String = SecureStore.open(p(c).getString(key, null)) ?: def
@@ -42,9 +42,44 @@ object Prefs {
     private fun SharedPreferences.Editor.ps(key: String, value: String): SharedPreferences.Editor = putString(key, SecureStore.seal(value))
 
     /** Keys whose change should redraw an open screen (see MainActivity). */
-    val LIVE_KEYS = setOf("guardians", "alerts", "lastCheckIn", "enabled", "fakeOff", "evidence", "victimName", "victimPhone", "case", "integrity")
+    val LIVE_KEYS = setOf("guardians", "alerts", "lastCheckIn", "enabled", "fakeOff", "evidence", "victimName", "victimPhone", "case", "integrity", "diag")
     fun listen(c: Context, l: SharedPreferences.OnSharedPreferenceChangeListener) = p(c).registerOnSharedPreferenceChangeListener(l)
     fun unlisten(c: Context, l: SharedPreferences.OnSharedPreferenceChangeListener) = p(c).unregisterOnSharedPreferenceChangeListener(l)
+
+    // ---- what the phone actually passed to S.P.D, shown under a guardian who has not joined yet ----
+
+    /** Wall time of the last SMS the phone passed to S.P.D at all, and per waiting guardian the last text from them. */
+    data class Diag(val anySmsAt: Long, val fromGuardian: Map<String, Pair<Long, String>>, val inboxAt: Long, val inboxFound: Int, val inboxReadable: Boolean)
+
+    fun diag(c: Context): Diag = try {
+        val o = JSONObject(gs(c, "diag", "{}"))
+        val g = o.optJSONObject("g") ?: JSONObject()
+        Diag(o.optLong("any", 0L), g.keys().asSequence().associateWith { k -> g.getJSONObject(k).let { it.optLong("at") to it.optString("t") } },
+            o.optLong("inAt", 0L), o.optInt("inN", 0), o.optBoolean("inOk", true))
+    } catch (e: Exception) { Diag(0L, emptyMap(), 0L, 0, true) }
+
+    private fun saveDiag(c: Context, edit: (JSONObject) -> Unit) {
+        val o = try { JSONObject(gs(c, "diag", "{}")) } catch (e: Exception) { JSONObject() }
+        edit(o)
+        p(c).edit().ps("diag", o.toString()).apply()
+    }
+
+    // nosemgrep: spd-wall-clock-security-timer -- shown to the person as a time of day, never used as a timer
+    private fun wall() = System.currentTimeMillis()
+
+    /** Called for every SMS the phone passes to S.P.D: only the time is kept, not who or what. */
+    fun noteSmsSeen(c: Context) = saveDiag(c) { o -> o.put("any", wall()) }
+
+    /** The last text from a guardian who has not joined yet (first 60 characters), so the person can see what arrived. */
+    fun noteGuardianText(c: Context, phone: String, body: String, at: Long = wall()) = saveDiag(c) { o ->
+        val g = o.optJSONObject("g") ?: JSONObject().also { o.put("g", it) }
+        if (g.optJSONObject(phone)?.optLong("at", 0L)?.let { it > at } == true) return@saveDiag
+        g.put(phone, JSONObject().put("at", at).put("t", body.take(60)))
+    }
+
+    fun noteInboxCheck(c: Context, found: Int, readable: Boolean) = saveDiag(c) { o ->
+        o.put("inAt", wall()).put("inN", found).put("inOk", readable)
+    }
 
     /** Seals values left in plain text by an older version. */
     fun migrate(c: Context) = SecureStore.migrate(c, p(c), SEALED)

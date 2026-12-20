@@ -11,8 +11,10 @@ android {
         applicationId = "com.kavachcircle.app"
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0-hackrush"
+        // The CI build number, so the app shows which website build is installed and each build updates the last one.
+        val build = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = build
+        versionName = "1.0.$build"
         // Phase 2 tamper check: SHA-256 of the release signing certificate, set by CI from the signing key.
         // Empty in local and PR builds, where the check is skipped.
         val certSha256 = (System.getenv("SPD_CERT_SHA256") ?: "").lowercase().replace(":", "").filter { it in "0123456789abcdef" }

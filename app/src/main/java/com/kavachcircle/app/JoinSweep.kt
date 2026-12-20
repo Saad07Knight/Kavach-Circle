@@ -30,13 +30,16 @@ object JoinSweep {
 
     /** Returns the names of guardians whose agreement was found. */
     fun run(c: Context): List<String> {
-        if (!anyWaiting(c) || !canRead(c)) return emptyList()
+        if (!anyWaiting(c)) return emptyList()
+        if (!canRead(c)) { Prefs.noteInboxCheck(c, 0, false); return emptyList() }
         val waiting = Prefs.guardians(c).filter { !it.joined && it.joinCode.isNotEmpty() }.associateBy { it.phone }
         val found = LinkedHashMap<String, String>() // phone -> name
+        var fromThem = 0
+        val noted = HashSet<String>()
         try {
             c.contentResolver.query(
                 Telephony.Sms.Inbox.CONTENT_URI,
-                arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY),
+                arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE),
                 "${Telephony.Sms.DATE} >= ?",
                 arrayOf((System.currentTimeMillis() - LOOK_BACK_MS).toString()),
                 "${Telephony.Sms.DATE} DESC"
@@ -46,13 +49,18 @@ object JoinSweep {
                     val g = waiting[Phone.norm(cur.getString(0) ?: continue)] ?: continue
                     if (g.phone in found) continue
                     val body = cur.getString(1) ?: continue
+                    fromThem++
+                    // Newest first: show the newest message from each waiting guardian.
+                    if (noted.add(g.phone)) Prefs.noteGuardianText(c, g.phone, body, cur.getLong(2))
                     if (GuardianCommand.containsCode(body, g.joinCode)) found[g.phone] = g.name
                 }
             }
         } catch (e: Exception) {
             Log.w("Kavach", "SMS inbox not readable", e)
+            Prefs.noteInboxCheck(c, 0, false)
             return emptyList()
         }
+        Prefs.noteInboxCheck(c, fromThem, true)
         return found.filter { (phone, _) ->
             Messenger.acceptJoinCode(c, phone, waiting.getValue(phone).joinCode, "reply found in SMS inbox")
         }.values.toList()

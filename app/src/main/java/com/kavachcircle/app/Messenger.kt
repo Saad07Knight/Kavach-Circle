@@ -147,6 +147,7 @@ object Messenger {
      */
     fun onVictimSms(c: Context, from: String, body: String): Boolean {
         val g = Prefs.guardianByPhone(c, from) ?: return false
+        if (!g.joined) Prefs.noteGuardianText(c, g.phone, body)
         // Not joined yet: any reply that carries their own invite code is their YES ("482193", "Yes 482193", "join482193").
         if (!g.joined && GuardianCommand.containsCode(body, g.joinCode)) { onJoin(c, g, g.joinCode); return true }
         SignedReply.parse(body)?.let { signed ->

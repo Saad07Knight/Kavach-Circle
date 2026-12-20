@@ -634,6 +634,7 @@ class MainActivity : AppCompatActivity() {
             c.addView(r)
             if (g.joined) c.addView(Ui.small(this, if (g.paired) "Pair a new phone by QR" else "Pair in person by QR", Ui.CYAN) { startPairing(g) })
             if (g.paired) c.addView(Ui.small(this, "Lost their phone? Unpair") { unpairDialog(g) })
+            if (!g.joined) c.addView(Ui.text(this, lastFromText(g), 12f, Ui.MUTED))
             if (!g.joined) c.addView(Ui.small(this, "They replied? Check now", Ui.CYAN) { checkJoin(g) })
             if (!g.joined) c.addView(Ui.small(this, "Type the code they sent") { typeJoinCode(g) })
             if (!g.joined) c.addView(Ui.small(this, "Resend invite") {
@@ -643,6 +644,9 @@ class MainActivity : AppCompatActivity() {
             add(c)
         }
         if (gs.isEmpty()) add(Ui.card(this).apply { addView(Ui.text(this@MainActivity, "No guardians yet.", 14f, Ui.MUTED)) })
+        if (gs.any { !it.joined }) add(Ui.text(this, smsHealthText() + " Build ${BuildConfig.VERSION_CODE}.", 12f, Ui.MUTED).apply {
+            setPadding(0, Ui.dp(this@MainActivity, 8), 0, 0)
+        })
         add(Ui.button(this, "Add a guardian", Ui.CYAN, Ui.DARK) { addGuardianDialog() })
         if (gs.isNotEmpty()) add(Ui.button(this, "Send a test SMS to my guardians") { testSms() })
     }
@@ -1404,6 +1408,27 @@ class MainActivity : AppCompatActivity() {
                 open(Intent(Intent.ACTION_DIAL, Uri.parse("tel:1930")))
             }
             .setNegativeButton("Cancel", null).show()
+    }
+
+    private fun whenText(at: Long) = android.text.format.DateUtils.formatDateTime(this, at,
+        android.text.format.DateUtils.FORMAT_SHOW_TIME or android.text.format.DateUtils.FORMAT_SHOW_DATE or android.text.format.DateUtils.FORMAT_ABBREV_MONTH)
+
+    /** What actually reached S.P.D from a guardian who has not joined, so a missing reply can be told apart from a wrong one. */
+    private fun lastFromText(g: Guardian): String {
+        val last = Prefs.diag(this).fromGuardian[g.phone] ?: return "No SMS from this number has reached S.P.D yet."
+        return "Last SMS from them, ${whenText(last.first)}: \u201c${last.second}\u201d"
+    }
+
+    /** Whether the phone passes SMS to S.P.D at all, and whether the inbox can be checked. */
+    private fun smsHealthText(): String {
+        val d = Prefs.diag(this)
+        val live = if (d.anySmsAt > 0) "S.P.D last got an SMS ${whenText(d.anySmsAt)}." else "The phone has not passed any SMS to S.P.D yet (check Autostart)."
+        val inbox = when {
+            !SMS_PERMS.all { granted(it) } || !d.inboxReadable -> " Inbox: not allowed."
+            d.inboxAt > 0 -> " Inbox checked ${whenText(d.inboxAt)}."
+            else -> ""
+        }
+        return live + inbox
     }
 
     /** Looks for the guardian's reply in the SMS inbox at once, and says what to do if it is not there. */

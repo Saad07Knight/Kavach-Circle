@@ -229,6 +229,37 @@ class AppFlowTest {
         assertTrue(lastTo(ravi).contains("You are now Asha's guardian"))
     }
 
+    /** The guardians screen shows what actually arrived, so a missing reply can be told apart from a wrong one. */
+    @Test fun guardiansScreenShowsWhatArrivedFromWaitingGuardian() {
+        victim()
+        Prefs.addGuardian(c, "Ravi", ravi)
+        MainActivity.unlocked = true
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        a.nav("guardians")
+        var shown = texts(a.window.decorView)
+        assertTrue(shown.joinToString(), shown.any { it.contains("No SMS from this number has reached S.P.D yet") })
+        assertTrue(shown.joinToString(), shown.any { it.contains("has not passed any SMS to S.P.D yet") })
+
+        receive(ravi, "Sure, happy to help")
+        a.nav("guardians")
+        shown = texts(a.window.decorView)
+        assertTrue(shown.joinToString(), shown.any { it.contains("Last SMS from them") && it.contains("Sure, happy to help") })
+        assertTrue(shown.joinToString(), shown.any { it.contains("S.P.D last got an SMS") })
+    }
+
+    @Test fun inboxCheckShowsNewestTextFromWaitingGuardian() {
+        victim()
+        Prefs.addGuardian(c, "Ravi", ravi)
+        Robolectric.setupContentProvider(FakeSmsInbox::class.java, "sms")
+        FakeSmsInbox.rows.add("+91$ravi" to "old text")
+        FakeSmsInbox.rows.add("+91$ravi" to "JOIN 000000")
+        assertTrue(JoinSweep.run(c).isEmpty())
+        val d = Prefs.diag(c)
+        assertEquals("JOIN 000000", d.fromGuardian[ravi]?.second)
+        assertEquals(2, d.inboxFound)
+        assertTrue(d.inboxReadable)
+    }
+
     @Test fun inboxWithoutTheRightCodeJoinsNobody() {
         victim()
         Prefs.addGuardian(c, "Ravi", ravi)
@@ -648,7 +679,9 @@ class FakeSmsInbox : ContentProvider() {
     companion object { val rows = mutableListOf<Pair<String, String>>() }
     override fun onCreate() = true
     override fun query(uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, sort: String?): Cursor =
-        MatrixCursor(arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY)).apply { rows.asReversed().forEach { addRow(arrayOf<Any>(it.first, it.second)) } }
+        MatrixCursor(arrayOf(Telephony.Sms.ADDRESS, Telephony.Sms.BODY, Telephony.Sms.DATE)).apply {
+            rows.asReversed().forEachIndexed { i, it -> addRow(arrayOf<Any>(it.first, it.second, System.currentTimeMillis() - i * 1000L)) }
+        }
     override fun getType(uri: Uri): String? = null
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
     override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = 0

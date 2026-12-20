@@ -148,6 +148,7 @@ class SmsReceiver : BroadcastReceiver() {
         val body = msgs.joinToString("") { it.messageBody ?: "" }
         when (Prefs.role(c)) {
             Prefs.ROLE_VICTIM -> {
+                Prefs.noteSmsSeen(c)
                 if (Messenger.onVictimSms(c, from, body)) return
                 if (Otp.looksLikeOtp(body)) Engine.onOtp(c)
             }
