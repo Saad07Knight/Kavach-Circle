@@ -479,12 +479,14 @@ class AppFlowTest {
 
         val case = Prefs.lastCase(c)
         assertNotNull("a case should be opened", case)
-        assertTrue("demo build: demo bank places the hold", case!!.held)
-        assertTrue(case.filed)
+        assertTrue("demo build: a test case", case!!.demo)
+        assertTrue(case.packet.startsWith("DEMO TEST CASE"))
         assertTrue(case.packet, case.packet.contains("1930") && case.packet.contains("PhonePe"))
         assertTrue(Prefs.evidence(c).any { it.type == "BANK_HOLD" && it.detail.contains("HOLD-") })
         assertTrue(Prefs.evidence(c).any { it.type == "REPORT_1930" })
-        assertTrue(sent.joinToString { it.second }, sent.any { it.first == ravi && it.second.contains("may have been scammed") })
+        val caseSms = sent.last { it.first == ravi && it.second.contains("may have been scammed") }.second
+        assertTrue(caseSms, caseSms.contains("DEMO TEST only") && caseSms.contains("no 1930 report was filed"))
+        assertFalse(caseSms, caseSms.contains("report filed") || caseSms.contains("hold placed"))
 
         // The same call does not open a second case.
         val id = case.id
@@ -494,12 +496,18 @@ class AppFlowTest {
 
     @Test fun withDemoModeOffNoHoldIsClaimed() {
         victim()
+        activeGuardian("Ravi", ravi)
         Prefs.setDemo(c, false)
+        sent.clear()
         val k = Partners.escalate(c, Cases.USER, "USER-1", 50_000_00L, "safe.rbi@upi", "")!!
         assertFalse(k.held)
         assertFalse(k.filed)
         assertTrue(k.holdNote.contains("Call your bank"))
         assertTrue(k.packet.contains("Rs 50,000"))
+        assertFalse(k.demo)
+        val sms = lastTo(ravi)
+        assertTrue(sms, sms.contains("call their bank now") && sms.contains("call 1930 now"))
+        assertFalse(sms, sms.lowercase().contains("filed") || sms.contains("DEMO"))
         assertNull("same trigger twice opens one case", Partners.escalate(c, Cases.USER, "USER-1", 1L, "x", ""))
     }
 

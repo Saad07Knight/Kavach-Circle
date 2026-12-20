@@ -16,8 +16,9 @@ class Phase2Test {
     @Test fun demoHoldNamesTheExactPayment() {
         val r = DemoHold.hold(case())
         assertTrue(r.placed)
-        assertEquals("HOLD-1A2B3C4D", r.ref)
+        assertEquals("DEMO-HOLD-1A2B3C4D", r.ref)
         assertTrue(r.note, r.note.contains("Rs 50,000 to safe.rbi@okaxis"))
+        assertTrue(r.note, r.note.startsWith("TEST only, no bank contacted"))
     }
 
     @Test fun demoHoldWithoutDetailsHoldsAllOutgoingUpi() {
@@ -59,7 +60,9 @@ class Phase2Test {
     }
 
     @Test fun demoAndReleaseReporters() {
-        assertTrue(DemoReport.file(case(), "x").filed)
+        val d = DemoReport.file(case(), "x")
+        assertEquals("DEMO-1930-1A2B3C4D", d.ref)
+        assertTrue(d.note, d.note.contains("nothing was filed"))
         val r = NoReport.file(case(), "x")
         assertFalse(r.filed)
         assertTrue(r.note.contains("Call 1930"))
@@ -152,7 +155,8 @@ class Phase2Test {
 
     @Test fun newMessagesHaveNoLinksAndFitInTwoSms() {
         listOf(
-            SmsText.build("Asha", "9876543210", "CASE", target = "Bank hold placed (HOLD-1A2B3C4D). 1930 report filed (1930-1A2B3C4D)."),
+            SmsText.build("Asha", "9876543210", "CASE", target = Cases.guardianLine(true, true, "DEMO-HOLD-1A2B3C4D", true, "DEMO-1930-1A2B3C4D")),
+            SmsText.build("Asha", "9876543210", "CASE", target = Cases.guardianLine(false, false, "", false, "")),
             SmsText.build("Asha", "9876543210", "INTEGRITY", target = "rooted, root app Magisk"),
             SmsText.build("Asha", "9876543210", "LOST_OK"),
             SmsText.build("Asha", "9876543210", "PAIRED", target = "482 193")
@@ -162,5 +166,31 @@ class Phase2Test {
         }
         assertEquals("ALERT", AlertType.of(SmsText.build("Asha", "9876543210", "CASE", target = "x")))
         assertEquals("ALERT", AlertType.of(SmsText.build("Asha", "9876543210", "INTEGRITY", target = "x")))
+    }
+
+    // ---------------------------------------------------------------- what guardians are told
+
+    @Test fun demoCaseSmsSaysNothingRealHappened() {
+        val t = Cases.guardianLine(demo = true, held = true, holdRef = "DEMO-HOLD-1", filed = true, reportRef = "DEMO-1930-1")
+        assertTrue(t, t.startsWith("DEMO TEST only"))
+        assertTrue(t, t.contains("no bank was contacted") && t.contains("no 1930 report was filed"))
+        assertFalse("never names a ref that looks real", t.contains("DEMO-HOLD-1"))
+    }
+
+    @Test fun realBuildWithoutPartnerAsksThemToCall() {
+        val t = Cases.guardianLine(demo = false, held = false, holdRef = "", filed = false, reportRef = "")
+        assertEquals("Help them call their bank now to stop the payment. Help them call 1930 now.", t)
+        assertFalse(t.lowercase().contains("filed"))
+        assertFalse(t.lowercase().contains("hold placed"))
+    }
+
+    @Test fun realPartnerConfirmationIsReportedWithItsRef() {
+        val t = Cases.guardianLine(demo = false, held = true, holdRef = "SBI-77", filed = true, reportRef = "NCRP-9")
+        assertTrue(t, t.contains("confirmed a hold") && t.contains("SBI-77") && t.contains("NCRP-9"))
+    }
+
+    @Test fun demoPacketIsMarkedAsATest() {
+        assertTrue(Report1930.packet(case(), demo = true) { "t" }.startsWith("DEMO TEST CASE: NOT SENT TO 1930 OR ANY BANK"))
+        assertFalse(Report1930.packet(case()) { "t" }.contains("DEMO"))
     }
 }

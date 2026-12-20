@@ -396,11 +396,11 @@ object Prefs {
     fun caseKey(c: Context): String = p(c).getString("caseKey", "") ?: ""
     fun saveCase(c: Context, key: String, s: Partners.Saved) = p(c).edit().putString("caseKey", key).ps("case", JSONObject()
         .put("id", s.id).put("reason", s.reason).put("held", s.held).put("holdRef", s.holdRef).put("holdNote", s.holdNote)
-        .put("filed", s.filed).put("reportRef", s.reportRef).put("reportNote", s.reportNote).put("packet", s.packet).toString()).commit()
+        .put("filed", s.filed).put("reportRef", s.reportRef).put("reportNote", s.reportNote).put("packet", s.packet).put("demo", s.demo).toString()).commit()
     fun lastCase(c: Context): Partners.Saved? = try {
         val o = JSONObject(gs(c, "case", ""))
         Partners.Saved(o.getString("id"), o.optString("reason"), o.optBoolean("held"), o.optString("holdRef"), o.optString("holdNote"),
-            o.optBoolean("filed"), o.optString("reportRef"), o.optString("reportNote"), o.optString("packet"))
+            o.optBoolean("filed"), o.optString("reportRef"), o.optString("reportNote"), o.optString("packet"), o.optBoolean("demo"))
     } catch (e: Exception) { null }
 
     // ---- daily all-OK message ----
