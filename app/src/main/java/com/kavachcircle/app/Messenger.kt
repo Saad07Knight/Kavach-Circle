@@ -157,6 +157,7 @@ object Messenger {
         when (val cmd = GuardianCommand.parse(body)) {
             is GuardianCommand.Command.Join -> { onJoin(c, g, cmd.code); return true }
             GuardianCommand.Command.Stop -> { onStop(c, g); return true }
+            GuardianCommand.Command.Lost -> { onLost(c, g); return true }
             null -> {}
         }
         val reply = GuardianReply.parse(body) ?: return false
@@ -219,6 +220,19 @@ object Messenger {
         sms(c, g.phone, "$PREFIX: you are no longer ${me(c)}'s guardian and will get no more messages.")
         Notify.info(c, "${g.name} stopped being your guardian", "They replied STOP. Add another guardian to stay protected.")
         if (g.joined) toGuardians(c, "LEFT", target = g.name)
+    }
+
+    /**
+     * The guardian lost their phone: their approval key is revoked at once, with no code and no wait,
+     * because removing trust is always safe. They pair a new phone in person to approve again.
+     */
+    private fun onLost(c: Context, g: Guardian) {
+        if (g.paired) {
+            Prefs.unpairGuardian(c, g.phone)
+            EvidenceLog.add(c, "KEY_REVOKED", "${g.name} reported their phone lost; its key was removed")
+            Notify.info(c, "${g.name}'s phone key removed", "${g.name} reported their phone lost. Pair their new phone in person.")
+        }
+        sms(c, g.phone, text(c, "LOST_OK"))
     }
 
     private val INVITE_NAME = Regex("^S\\.P\\.D: (.{1,40}?) wants you as a guardian")

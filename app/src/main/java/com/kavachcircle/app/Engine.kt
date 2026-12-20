@@ -15,6 +15,7 @@ import android.os.SystemClock
  *
  * Wave 2 adds a [Risk] score built up over several hours on top of the fixed rule, the daily "all OK"
  * message, and an entry in the signed evidence log for everything S.P.D sees and does.
+ * Phase 2 adds the bank hold and 1930 report when all three signals fire, and the phone integrity check.
  */
 object Engine {
     val PAYMENT_APPS: Map<String, String> = mapOf(
@@ -144,6 +145,8 @@ object Engine {
             Messenger.toGuardians(c, "DAILY_OK", target = "$n guardian${if (n == 1) "" else "s"} active, risk level ${Risk.level(riskScore(c))}.")
         }
 
+        DeviceCheck.maybeRun(c)
+
         if (Prefs.approvalState(c) == APPROVAL_WAITING) Approvals.refresh(c)
 
         val fg = foreground(c)
@@ -213,6 +216,9 @@ object Engine {
             if (app != null && !InterventionActivity.visible) InterventionActivity.launch(c, app)
             Messenger.toGuardians(c, "ALERT", minutes().toInt(), lastApp.ifBlank { "a payment app" })
             Notify.info(c, "S.P.D alerted your family", "A long call, a payment app and a bank OTP together look like a scam.")
+            // Phase 2, the golden hour: ask the bank to hold and prepare the 1930 report while money can be traced.
+            val req = Prefs.paymentRequest(c)
+            Partners.escalate(c, Cases.ALERT, "ALERT-$mono", req?.amountPaise ?: 0L, req?.payee ?: "", lastApp.ifBlank { "a payment app" })
         }
     }
 

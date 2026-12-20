@@ -233,7 +233,7 @@ class InterventionActivity : AppCompatActivity() {
                 when (val r = Approvals.request(this, paise, to, app, Engine.minutes().toInt())) {
                     Approvals.Start.NoGuardians -> showProblem("No guardian is active yet. A new guardian must reply JOIN and wait 24 hours.")
                     is Approvals.Start.NeedPaired -> showProblem(
-                        "Large payment: needs ${r.needed} paired guardians, you have ${r.paired}. Do not pay. Call your family.")
+                        "Needs ${r.needed} paired guardian${if (r.needed == 1) "" else "s"}, you have ${r.paired}. Do not pay. Call your family.")
                     is Approvals.Start.Sent -> update()
                 }
             }

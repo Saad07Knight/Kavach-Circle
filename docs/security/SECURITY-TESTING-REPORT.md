@@ -169,3 +169,12 @@ Run these on a phone after the Wave 1 changes land, and record the results in th
 - `actions/checkout@v4`, `actions/setup-java@v4`, `gradle/actions/setup-gradle@v4` and `actions/upload-artifact@v4` use moving tags. Pin each to a full commit SHA.
 - The workflow deletes and recreates the `app` release on every push, so there is no history of what was shipped. Publish versioned releases with a `SHA256SUMS` file and a GitHub build provenance attestation (`actions/attest-build-provenance`).
 - Store the release keystore as a GitHub Actions secret and remove `app/kavach-demo.keystore` from the repo. Since the old key is public, treat it as compromised and keep it only for the demo build.
+
+## Phase 2 update
+
+| Finding | Status |
+|---|---|
+| F-13 | Fixed in Phase 2: keys renew at 6 months, expire at 12, and a guardian revokes a lost phone's key by texting LOST. See `docs/security/PHASE-2.md` |
+| F-14 | Fixed in code in Phase 2: bank hold and 1930 report open automatically when all three signals fire, or from *I paid a scammer*. Live bank, NPCI and 1930 links need partners; demo partners stand in, and release builds never fake a result |
+| MASVS-RESILIENCE-1 | Pass for on-phone checks in Phase 2: root, root apps, re-signed app, debugging and key hardware; an unsafe phone accepts only signed approvals. Google Play Integrity needs a Play listing and a server |
+

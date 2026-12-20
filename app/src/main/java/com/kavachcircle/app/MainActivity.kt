@@ -98,7 +98,7 @@ class MainActivity : AppCompatActivity() {
      * SMS receiver while this screen may be open. Held in a field because Android keeps these listeners weakly.
      */
     private val prefsListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key in Prefs.LIVE_KEYS && page in setOf("home", "guardians", "evidence", "pair")) handler.post { build(false) }
+        if (key in Prefs.LIVE_KEYS && page in setOf("home", "guardians", "evidence", "pair", "check")) handler.post { build(false) }
     }
 
     private val liveLoop = object : Runnable {
@@ -226,6 +226,7 @@ class MainActivity : AppCompatActivity() {
             "pair" -> if (isVictim()) victimHome() else pairPage()
             "setup" -> setupPage()
             "evidence" -> if (isVictim()) evidencePage() else guardianHome()
+            "check" -> if (isVictim()) phoneCheckPage() else guardianHome()
             else -> if (isVictim()) victimHome() else guardianHome()
         }
     }
@@ -577,6 +578,7 @@ class MainActivity : AppCompatActivity() {
             Ui.tile(this, R.drawable.ic_check, "Permissions", if (missing == 0) "All granted" else "$missing still needed", if (missing == 0) Ui.GREEN else Ui.AMBER) { nav("perms") },
             Ui.tile(this, R.drawable.ic_msg, "Test alert", "Send a test SMS", Ui.CYAN) { testSms() },
             Ui.tile(this, R.drawable.ic_shield, "Evidence and 1930", "Signed record for the bank", Ui.CYAN) { nav("evidence") },
+            phoneCheckTile(),
             if (Prefs.demoAllowed) Ui.tile(this, R.drawable.ic_clock, "Demo mode", if (Prefs.demo(this)) "On: 1-minute calls" else "Off: 30-minute calls", if (Prefs.demo(this)) Ui.AMBER else Ui.CYAN) { nav("settings") }
             else Ui.tile(this, R.drawable.ic_clock, "Settings", "Log out or reset", Ui.CYAN) { nav("settings") },
             Ui.tile(this, R.drawable.ic_info, "How it works", "The rule in plain words", Ui.CYAN) { nav("how") },
@@ -617,7 +619,7 @@ class MainActivity : AppCompatActivity() {
                 !g.joined -> " · invited, waiting for them to reply JOIN"
                 left > 0 -> " · agreed ✓ · active ${GuardianRules.waitText(left)}"
                 else -> " · active ✓"
-            } + if (g.paired) "\nPaired · safety code ${Pairing.safetyCode(g.publicKey)}" else "\nNot paired: SMS approvals for small payments only"
+            } + keyNote(g)
             val c = Ui.card(this, if (pending) Ui.AMBER else Ui.LINE)
             val r = Ui.row(this, 0)
             r.addView(Ui.avatar(this, g.name.take(1).uppercase().ifBlank { "G" }, if (pending) Ui.AMBER else Ui.CYAN))
@@ -849,6 +851,9 @@ class MainActivity : AppCompatActivity() {
                 }
                 .setNegativeButton("Cancel", null).show()
         })
+        add(Ui.text(this, "Lost this phone? Text LOST to ${Prefs.victimPhone(this).ifBlank { who }} from your SIM. Then pair the new phone.", 13f, Ui.MUTED).apply {
+            setPadding(0, Ui.dp(this@MainActivity, 12), 0, 0)
+        })
     }
 
     /** Protected person: the signed evidence log, ready to share with the bank or the 1930 helpline. */
@@ -863,12 +868,24 @@ class MainActivity : AppCompatActivity() {
         val h = Ui.card(this, Ui.AMBER)
         h.addView(Ui.text(this, "Lost money to a scam?", 17f, Ui.AMBER, true))
         h.addView(Ui.text(this, "Call 1930 and your bank right away. Share this record.", 13f, Ui.MUTED))
-        h.addView(Ui.button(this, "Call 1930", Ui.RED, Ui.DARK) { open(Intent(Intent.ACTION_DIAL, Uri.parse("tel:1930"))) })
+        h.addView(Ui.button(this, "I paid a scammer", Ui.RED, Ui.DARK) { reportScamDialog() })
+        h.addView(Ui.button(this, "Call 1930") { open(Intent(Intent.ACTION_DIAL, Uri.parse("tel:1930"))) })
         h.addView(Ui.button(this, "Share record", Ui.CYAN, Ui.DARK) {
             open(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
                 .putExtra(Intent.EXTRA_SUBJECT, "S.P.D evidence report").putExtra(Intent.EXTRA_TEXT, EvidenceLog.report(this)), "Share evidence"))
         })
         add(h)
+        Prefs.lastCase(this)?.let { k ->
+            val cc = Ui.card(this, if (k.held) Ui.GREEN else Ui.AMBER)
+            cc.addView(Ui.text(this, "Case ${k.id}", 17f, Ui.INK, true))
+            cc.addView(Ui.text(this, "Bank: " + (if (k.held) "hold placed · ${k.holdRef}" else k.holdNote), 13f, if (k.held) Ui.GREEN else Ui.AMBER))
+            cc.addView(Ui.text(this, "1930: " + (if (k.filed) "filed · ${k.reportRef}" else k.reportNote), 13f, if (k.filed) Ui.GREEN else Ui.AMBER))
+            cc.addView(Ui.button(this, "Share 1930 report", Ui.CYAN, Ui.DARK) {
+                open(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
+                    .putExtra(Intent.EXTRA_SUBJECT, "Cyber fraud report ${k.id}").putExtra(Intent.EXTRA_TEXT, k.packet + "\n" + EvidenceLog.report(this)), "Share report"))
+            })
+            add(cc)
+        }
         val fmt = SimpleDateFormat("d MMM, h:mm a", Locale.getDefault())
         chain.takeLast(15).reversed().forEach { e ->
             add(Ui.card(this).apply {
@@ -1316,6 +1333,72 @@ class MainActivity : AppCompatActivity() {
                 else -> toast("Wrong PIN")
             }
         }
+    }
+
+    // ------------------------------------------------------------------ Phase 2
+
+    private fun keyNote(g: Guardian): String {
+        val t = Prefs.now(this)
+        return when (val st = KeyLife.state(g.publicKey, g.pairedAt, t)) {
+            KeyLife.State.NONE -> if (g.keyExpired) "\n${KeyLife.label(KeyLife.State.EXPIRED, 0)}" else "\nNot paired: SMS approvals for small payments only"
+            else -> "\nPaired · safety code ${Pairing.safetyCode(g.publicKey)} · ${KeyLife.label(st, KeyLife.daysToExpiry(g.pairedAt, t))}"
+        }
+    }
+
+    private fun phoneCheckTile(): View {
+        DeviceCheck.maybeRun(this)
+        val lvl = Prefs.integrityLevel(this)
+        val sub = when (lvl) { null -> "Not checked yet"; Integrity.Level.OK -> "Safe"; Integrity.Level.WARN -> "Check"; Integrity.Level.BAD -> "Unsafe: strict mode" }
+        val color = when (lvl) { Integrity.Level.BAD -> Ui.RED; Integrity.Level.WARN, null -> Ui.AMBER; else -> Ui.GREEN }
+        return Ui.tile(this, R.drawable.ic_check, "Phone check", sub, color) { nav("check") }
+    }
+
+    /** Is this phone safe to trust (not rooted, not modified, not debugged), and the state of every guardian key. */
+    private fun phoneCheckPage() {
+        topBar("Phone check", true)
+        val v = DeviceCheck.run(this)
+        val color = when (v.level) { Integrity.Level.OK -> Ui.GREEN; Integrity.Level.WARN -> Ui.AMBER; Integrity.Level.BAD -> Ui.RED }
+        val c = Ui.card(this, color)
+        c.addView(Ui.text(this, when (v.level) {
+            Integrity.Level.OK -> "Phone is safe"
+            Integrity.Level.WARN -> "Phone needs a look"
+            Integrity.Level.BAD -> "Phone is not safe"
+        }, 19f, color, true))
+        v.reasons.forEach { c.addView(Ui.text(this, "•  $it", 14f, Ui.INK)) }
+        c.addView(Ui.text(this, if (v.level == Integrity.Level.BAD) "Only fingerprint approvals from paired guardians count. Your family was told."
+            else "Root, modified app, debugging, key hardware.", 13f, Ui.MUTED))
+        add(c)
+        add(Ui.button(this, "Check again") { build(false) })
+        val gs = Prefs.guardians(this)
+        if (gs.isNotEmpty()) {
+            val k = Ui.card(this)
+            k.addView(Ui.text(this, "Guardian keys", 17f, Ui.INK, true))
+            gs.forEach { g -> k.addView(Ui.text(this, g.name + keyNote(g).replace("\n", " · "), 13f, Ui.MUTED)) }
+            k.addView(Ui.text(this, "Keys renew yearly. A lost phone: the guardian texts LOST.", 12f, Ui.MUTED))
+            add(k)
+        }
+    }
+
+    /** The person says they already paid: open a case now, ask the bank to hold, prepare the 1930 report. */
+    private fun reportScamDialog() {
+        val amount = Ui.edit(this, "How much? e.g. 50000", android.text.InputType.TYPE_CLASS_NUMBER or android.text.InputType.TYPE_NUMBER_FLAG_DECIMAL)
+        val payee = Ui.edit(this, "To whom? UPI ID or name")
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(Ui.dp(this@MainActivity, 20), Ui.dp(this@MainActivity, 8), Ui.dp(this@MainActivity, 20), 0)
+            addView(Ui.text(this@MainActivity, "Leave blank if you are not sure.", 13f, Ui.MUTED))
+            addView(amount); addView(payee)
+        }
+        AlertDialog.Builder(this).setTitle("I paid a scammer").setView(box)
+            .setPositiveButton("Get help") { _, _ ->
+                val paise = Money.parse(amount.text.toString()) ?: 0L
+                // nosemgrep: spd-wall-clock-security-timer -- only makes the case key unique, not a timer
+                val k = Partners.escalate(this, Cases.USER, "USER-${System.currentTimeMillis()}", paise, payee.text.toString(), "")
+                toast(if (k?.held == true) "Hold requested · ${k.holdRef}. Now call 1930." else "Call your bank and 1930 now.")
+                build(false)
+                open(Intent(Intent.ACTION_DIAL, Uri.parse("tel:1930")))
+            }
+            .setNegativeButton("Cancel", null).show()
     }
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_LONG).show()

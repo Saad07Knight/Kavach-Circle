@@ -14,7 +14,11 @@ import org.json.JSONObject
 data class Guardian(
     val name: String, val phone: String, val activeAt: Long, val joined: Boolean = false, val joinCode: String = "",
     /** The guardian phone's approval key, set by in-person QR pairing. Empty until paired. */
-    val publicKey: String = ""
+    val publicKey: String = "",
+    /** When the key was paired, on [Prefs.now]'s clock. See [KeyLife]. */
+    val pairedAt: Long = 0L,
+    /** The key reached the end of its life and was dropped; the guardian must pair again. */
+    val keyExpired: Boolean = false
 ) {
     val paired: Boolean get() = publicKey.isNotEmpty()
 }
@@ -28,7 +32,7 @@ object Prefs {
 
     /** Values that name people, numbers or what happened. They are encrypted on disk (see [SecureStore]). */
     private val SEALED = setOf("name", "phone", "guardians", "victimName", "victimPhone", "apCodes", "apReq", "apVotes", "apBy",
-        "chCodes", "chTarget", "smsLog", "alerts", "risk", "evidence", "gReq")
+        "chCodes", "chTarget", "smsLog", "alerts", "risk", "evidence", "gReq", "case")
 
     /** Reads a sealed string. */
     private fun gs(c: Context, key: String, def: String = ""): String = SecureStore.open(p(c).getString(key, null)) ?: def
@@ -36,7 +40,7 @@ object Prefs {
     private fun SharedPreferences.Editor.ps(key: String, value: String): SharedPreferences.Editor = putString(key, SecureStore.seal(value))
 
     /** Keys whose change should redraw an open screen (see MainActivity). */
-    val LIVE_KEYS = setOf("guardians", "alerts", "lastCheckIn", "enabled", "fakeOff", "evidence", "victimName", "victimPhone")
+    val LIVE_KEYS = setOf("guardians", "alerts", "lastCheckIn", "enabled", "fakeOff", "evidence", "victimName", "victimPhone", "case", "integrity")
     fun listen(c: Context, l: SharedPreferences.OnSharedPreferenceChangeListener) = p(c).registerOnSharedPreferenceChangeListener(l)
     fun unlisten(c: Context, l: SharedPreferences.OnSharedPreferenceChangeListener) = p(c).unregisterOnSharedPreferenceChangeListener(l)
 
@@ -90,10 +94,22 @@ object Prefs {
     fun guardians(c: Context): List<Guardian> {
         val arr = try { JSONArray(gs(c, "guardians", "[]")) } catch (e: Exception) { JSONArray() }
         val out = ArrayList<Guardian>()
+        val t = now(c)
+        val newlyExpired = ArrayList<String>()
         for (i in 0 until arr.length()) {
             val o = arr.getJSONObject(i)
+            val key = o.optString("key", "")
+            // Keys paired before key lifecycle existed have no date: their life starts now.
+            val at = if (o.has("pairedAt")) o.optLong("pairedAt") else t
+            val usable = KeyLife.usableKey(key, at, t)
+            if (usable != key) newlyExpired.add(o.optString("name"))
             out.add(Guardian(o.optString("name"), o.optString("phone"), o.optLong("activeAtMono", 0L),
-                o.optBoolean("joined", false), o.optString("joinCode", ""), o.optString("key", "")))
+                o.optBoolean("joined", false), o.optString("joinCode", ""), usable, if (usable.isEmpty()) 0L else at,
+                o.optBoolean("keyExpired", false) || usable != key))
+        }
+        if (newlyExpired.isNotEmpty() || (0 until arr.length()).any { arr.getJSONObject(it).let { o -> o.optString("key").isNotEmpty() && !o.has("pairedAt") } }) {
+            saveGuardians(c, out)
+            newlyExpired.forEach { EvidenceLog.add(c, "KEY_EXPIRED", "$it's phone key reached 12 months and no longer counts") }
         }
         return out
     }
@@ -102,7 +118,8 @@ object Prefs {
         val arr = JSONArray()
         list.forEach {
             arr.put(JSONObject().put("name", it.name).put("phone", it.phone).put("activeAtMono", it.activeAt)
-                .put("joined", it.joined).put("joinCode", it.joinCode).put("key", it.publicKey))
+                .put("joined", it.joined).put("joinCode", it.joinCode).put("key", it.publicKey)
+                .apply { if (it.publicKey.isNotEmpty()) put("pairedAt", it.pairedAt) }.put("keyExpired", it.keyExpired))
         }
         p(c).edit().ps("guardians", arr.toString()).commit()
     }
@@ -138,8 +155,9 @@ object Prefs {
     fun pairGuardian(c: Context, phone: String, publicKey: String): Guardian? {
         val list = guardians(c).map {
             if (it.phone != Phone.norm(phone)) it
-            else if (Pairing.rekeyResetsWait(it.publicKey, publicKey)) it.copy(publicKey = publicKey, activeAt = now(c) + newGuardianDelayMs(c))
-            else it.copy(publicKey = publicKey)
+            else if (Pairing.rekeyResetsWait(it.publicKey, publicKey))
+                it.copy(publicKey = publicKey, pairedAt = now(c), keyExpired = false, activeAt = now(c) + newGuardianDelayMs(c))
+            else it.copy(publicKey = publicKey, pairedAt = if (it.publicKey == publicKey) it.pairedAt else now(c), keyExpired = false)
         }
         saveGuardians(c, list)
         return list.firstOrNull { it.phone == Phone.norm(phone) }
@@ -147,7 +165,7 @@ object Prefs {
 
     /** Forgets a guardian's key, e.g. when they report their phone lost. They fall back to SMS codes. */
     fun unpairGuardian(c: Context, phone: String) =
-        saveGuardians(c, guardians(c).map { if (it.phone == phone) it.copy(publicKey = "") else it })
+        saveGuardians(c, guardians(c).map { if (it.phone == Phone.norm(phone)) it.copy(publicKey = "", pairedAt = 0L) else it })
 
     fun isActive(c: Context, g: Guardian): Boolean = GuardianRules.isActive(g.joined, g.activeAt, now(c))
 
@@ -315,6 +333,25 @@ object Prefs {
     }
     fun riskAlertAt(c: Context): Long = p(c).getLong("riskAlertAt", -1L)
     fun setRiskAlertAt(c: Context, t: Long) = p(c).edit().putLong("riskAlertAt", t).apply()
+
+    // ---- Phase 2: phone integrity and the last fraud case ----
+    fun integrityLevel(c: Context): Integrity.Level? =
+        p(c).getString("integrity", null)?.let { s -> Integrity.Level.values().firstOrNull { it.name == s } }
+    fun integrityReasons(c: Context): List<String> =
+        (p(c).getString("integrityWhy", "") ?: "").split("|").filter { it.isNotEmpty() }
+    fun integrityAt(c: Context): Long = p(c).getLong("integrityAt", -1L)
+    fun setIntegrity(c: Context, v: Integrity.Verdict, at: Long) = p(c).edit()
+        .putString("integrity", v.level.name).putString("integrityWhy", v.reasons.joinToString("|")).putLong("integrityAt", at).apply()
+
+    fun caseKey(c: Context): String = p(c).getString("caseKey", "") ?: ""
+    fun saveCase(c: Context, key: String, s: Partners.Saved) = p(c).edit().putString("caseKey", key).ps("case", JSONObject()
+        .put("id", s.id).put("reason", s.reason).put("held", s.held).put("holdRef", s.holdRef).put("holdNote", s.holdNote)
+        .put("filed", s.filed).put("reportRef", s.reportRef).put("reportNote", s.reportNote).put("packet", s.packet).toString()).commit()
+    fun lastCase(c: Context): Partners.Saved? = try {
+        val o = JSONObject(gs(c, "case", ""))
+        Partners.Saved(o.getString("id"), o.optString("reason"), o.optBoolean("held"), o.optString("holdRef"), o.optString("holdNote"),
+            o.optBoolean("filed"), o.optString("reportRef"), o.optString("reportNote"), o.optString("packet"))
+    } catch (e: Exception) { null }
 
     // ---- daily all-OK message ----
     fun dailySentAt(c: Context): Long = p(c).getLong("dailyAt", 0L)

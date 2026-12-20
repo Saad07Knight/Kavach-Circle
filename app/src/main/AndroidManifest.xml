@@ -36,6 +36,13 @@
         <package android:name="net.one97.paytm" />
         <package android:name="com.phonepe.app" />
         <package android:name="in.org.npci.upiapp" />
+        <!-- Phase 2 phone check: root managers -->
+        <package android:name="com.topjohnwu.magisk" />
+        <package android:name="eu.chainfire.supersu" />
+        <package android:name="com.koushikdutta.superuser" />
+        <package android:name="com.noshufou.android.su" />
+        <package android:name="me.weishu.kernelsu" />
+        <package android:name="com.kingroot.kinguser" />
     </queries>
 
     <application

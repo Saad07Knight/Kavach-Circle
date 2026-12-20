@@ -13,6 +13,10 @@ android {
         targetSdk = 34
         versionCode = 1
         versionName = "1.0-hackrush"
+        // Phase 2 tamper check: SHA-256 of the release signing certificate, set by CI from the signing key.
+        // Empty in local and PR builds, where the check is skipped.
+        val certSha256 = (System.getenv("SPD_CERT_SHA256") ?: "").lowercase().replace(":", "").filter { it in "0123456789abcdef" }
+        buildConfigField("String", "CERT_SHA256", "\"$certSha256\"")
     }
 
     buildFeatures {

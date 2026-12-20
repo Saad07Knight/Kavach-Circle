@@ -63,10 +63,11 @@ class AppFlowTest {
         Engine.pauseCleared = false
         FakeCallLog.rows.clear()
         MainActivity.unlocked = false
+        DeviceCheck.signalsForTest = Integrity.Signals()
         shadowOf(c).grantPermissions(Manifest.permission.SEND_SMS, Manifest.permission.RECEIVE_SMS, Manifest.permission.READ_CALL_LOG)
     }
 
-    @After fun tearDown() { Messenger.sentForTest = null }
+    @After fun tearDown() { Messenger.sentForTest = null; DeviceCheck.signalsForTest = null }
 
     // ------------------------------------------------------------------ helpers
 
@@ -377,6 +378,115 @@ class FakeCallLog : ContentProvider() {
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
     override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = 0
     override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?) = 0
+
+    // ------------------------------------------------------------------ Phase 2
+
+    @Test fun allThreeSignalsOpenACaseWithBankHoldAnd1930Report() {
+        victim()
+        activeGuardian("Ravi", ravi)
+        sent.clear()
+        val am = c.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+        am.mode = AudioManager.MODE_IN_CALL
+        Engine.tick(c)
+        waitOut(((Prefs.thresholdMinutes(c) + 1) * 60_000).toLong())
+        val usm = c.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
+        shadowOf(usm).addEvent("com.phonepe.app", System.currentTimeMillis() - 1_000, UsageEvents.Event.MOVE_TO_FOREGROUND)
+        Engine.tick(c)
+        receive("5676791", "Your OTP for UPI transaction of Rs 50000 is 482913. Do not share.")
+        am.mode = AudioManager.MODE_NORMAL
+
+        val case = Prefs.lastCase(c)
+        assertNotNull("a case should be opened", case)
+        assertTrue("demo build: demo bank places the hold", case!!.held)
+        assertTrue(case.filed)
+        assertTrue(case.packet, case.packet.contains("1930") && case.packet.contains("PhonePe"))
+        assertTrue(Prefs.evidence(c).any { it.type == "BANK_HOLD" && it.detail.contains("HOLD-") })
+        assertTrue(Prefs.evidence(c).any { it.type == "REPORT_1930" })
+        assertTrue(sent.joinToString { it.second }, sent.any { it.first == ravi && it.second.contains("may have been scammed") })
+
+        // The same call does not open a second case.
+        val id = case.id
+        Engine.tick(c)
+        assertEquals(id, Prefs.lastCase(c)!!.id)
+    }
+
+    @Test fun withDemoModeOffNoHoldIsClaimed() {
+        victim()
+        Prefs.setDemo(c, false)
+        val k = Partners.escalate(c, Cases.USER, "USER-1", 50_000_00L, "safe.rbi@upi", "")!!
+        assertFalse(k.held)
+        assertFalse(k.filed)
+        assertTrue(k.holdNote.contains("Call your bank"))
+        assertTrue(k.packet.contains("Rs 50,000"))
+        assertNull("same trigger twice opens one case", Partners.escalate(c, Cases.USER, "USER-1", 1L, "x", ""))
+    }
+
+    @Test fun lostSmsRevokesTheGuardiansKey() {
+        victim()
+        activeGuardian("Ravi", ravi)
+        Prefs.pairGuardian(c, ravi, B64.enc(ecKeys().public.encoded))
+        assertTrue(Prefs.guardianByPhone(c, ravi)!!.paired)
+        receive(ravi, "LOST")
+        assertFalse(Prefs.guardianByPhone(c, ravi)!!.paired)
+        assertTrue(Prefs.evidence(c).any { it.type == "KEY_REVOKED" })
+        assertTrue(lastTo(ravi), lastTo(ravi).contains("old phone's key was removed"))
+        // Still a guardian, still active: only the key is gone.
+        assertTrue(Prefs.isActive(c, Prefs.guardianByPhone(c, ravi)!!))
+    }
+
+    @Test fun lostFromAStrangerDoesNothing() {
+        victim()
+        activeGuardian("Ravi", ravi)
+        Prefs.pairGuardian(c, ravi, B64.enc(ecKeys().public.encoded))
+        receive(meera, "LOST")
+        assertTrue(Prefs.guardianByPhone(c, ravi)!!.paired)
+    }
+
+    @Test fun keyExpiresAfterAYear() {
+        victim()
+        activeGuardian("Ravi", ravi)
+        Prefs.pairGuardian(c, ravi, B64.enc(ecKeys().public.encoded))
+        waitOut(200L * 24 * 60 * 60 * 1000)
+        val g = Prefs.guardianByPhone(c, ravi)!!
+        assertEquals(KeyLife.State.RENEW, KeyLife.state(g.publicKey, g.pairedAt, Prefs.now(c)))
+        waitOut(170L * 24 * 60 * 60 * 1000)
+        val after = Prefs.guardianByPhone(c, ravi)!!
+        assertFalse("expired key no longer counts", after.paired)
+        assertTrue(after.keyExpired)
+        assertTrue(Prefs.evidence(c).any { it.type == "KEY_EXPIRED" })
+        // Pairing again brings it back.
+        Prefs.pairGuardian(c, ravi, B64.enc(ecKeys().public.encoded))
+        assertFalse(Prefs.guardianByPhone(c, ravi)!!.keyExpired)
+    }
+
+    @Test fun rootedPhoneTellsGuardiansAndNeedsSignedApprovals() {
+        victim()
+        activeGuardian("Ravi", ravi)
+        DeviceCheck.signalsForTest = Integrity.Signals(suFound = true)
+        val v = DeviceCheck.run(c)
+        assertEquals(Integrity.Level.BAD, v.level)
+        assertTrue(lastTo(ravi), lastTo(ravi).contains("failed a safety check"))
+        assertEquals(Quorum.Mode.STRICT, Approvals.mode(c))
+        // Ravi is not paired, so even a small payment cannot be approved by SMS any more.
+        assertTrue(Approvals.request(c, 2_000_00L, "shop@upi", "PhonePe", 35) is Approvals.Start.NeedPaired)
+        // Told once, not on every check.
+        sent.clear()
+        DeviceCheck.run(c)
+        assertTrue(sent.none { it.second.contains("failed a safety check") })
+    }
+
+    @Test fun phoneCheckAndCaseShowOnScreen() {
+        victim()
+        MainActivity.unlocked = true
+        val a = Robolectric.buildActivity(MainActivity::class.java).setup().get()
+        a.nav("check")
+        assertTrue(texts(a.window.decorView).joinToString(), texts(a.window.decorView).any { it.contains("Phone is safe") })
+        Partners.escalate(c, Cases.USER, "USER-9", 1_000_00L, "x@upi", "")
+        a.nav("evidence")
+        val shown = texts(a.window.decorView)
+        assertTrue(shown.joinToString(), shown.any { it.startsWith("Case ") })
+        assertTrue(shown.any { it.contains("I paid a scammer") })
+    }
 }
 
 /** Builds a GSM SMS-DELIVER PDU (7-bit text), as a phone receives from the network. */
