@@ -17,7 +17,7 @@ When the long call, the payment app and the bank OTP all fire (or the person tap
 1. Asks the bank to hold the payment: the exact amount and payee if the person typed them on the pause screen, otherwise all outgoing UPI payments for 2 hours.
 2. Builds the 1930 complaint (category, victim, time, amount, payee, app, evidence-log hash) and files it.
 3. Writes both results to the signed evidence log (`BANK_HOLD`, `REPORT_1930`).
-4. Texts the guardians: "S.P.D ALERT: Asha may have been scammed. Bank hold placed (HOLD-…). 1930 report filed (…). Call Asha now."
+4. Texts the guardians. Real build: "S.P.D ALERT: Asha may have been scammed. Help them call their bank now to stop the payment. Help them call 1930 now. Call Asha now." It names a hold or a 1930 report only after a real partner confirms it. Demo build: "…DEMO TEST only: no bank was contacted and no 1930 report was filed…".
 5. Shows the case, with **Share 1930 report**, on *Evidence and 1930*.
 
 The same trigger never opens two cases. A partner plugs in by implementing `HoldPartner.hold(case)` or `ReportPartner.file(case, packet)` and returning it from `Partners.hold()` / `Partners.report()`.

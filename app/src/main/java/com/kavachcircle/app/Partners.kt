@@ -39,29 +39,31 @@ object Partners {
         val case = FraudCase(Payment.newId(), reason, Prefs.name(c), Prefs.phone(c), amountPaise, Payment.cleanPayee(payee), app,
             // nosemgrep: spd-wall-clock-security-timer -- shown to the bank and 1930 as the time of the case, not a timer
             System.currentTimeMillis(), chain.lastOrNull()?.hash ?: Evidence.GENESIS, EvidenceLog.verify(c))
-        val packet = Report1930.packet(case) { fmt.format(Date(it)) }
+        val demo = Prefs.demo(c)
+        val packet = Report1930.packet(case, demo) { fmt.format(Date(it)) }
         val h = try { hold(c).hold(case) } catch (e: Exception) {
             Log.e("Kavach", "hold failed", e); HoldResult(HoldResult.Status.REFUSED, "", "Bank did not answer. Call your bank now.")
         }
         val r = try { report(c).file(case, packet) } catch (e: Exception) {
             Log.e("Kavach", "1930 report failed", e); ReportResult(false, "", "Not filed. Call 1930 and share the report.")
         }
-        val saved = Saved(case.id, reason, h.placed, h.ref, h.note, r.filed, r.ref, r.note, packet)
+        val saved = Saved(case.id, reason, h.placed, h.ref, h.note, r.filed, r.ref, r.note, packet, demo)
         Prefs.saveCase(c, key, saved)
         EvidenceLog.add(c, "BANK_HOLD", "Case ${case.id}: ${h.note}" + if (h.ref.isNotEmpty()) ", ref ${h.ref}" else "")
         EvidenceLog.add(c, "REPORT_1930", "Case ${case.id}: ${r.note}" + if (r.ref.isNotEmpty()) ", ref ${r.ref}" else "")
-        val what = (if (h.placed) "Bank hold placed (${h.ref})." else "Bank not reached: help them call the bank.") + " " +
-            (if (r.filed) "1930 report filed (${r.ref})." else "Help them call 1930.")
-        Messenger.toGuardians(c, "CASE", target = what)
-        Notify.info(c, if (h.placed) "Payment hold requested" else "Call your bank and 1930 now",
-            if (h.placed) "${h.note}. Ref ${h.ref}." else "Open S.P.D > Evidence to share your report.")
+        Messenger.toGuardians(c, "CASE", target = Cases.guardianLine(demo, h.placed, h.ref, r.filed, r.ref))
+        if (demo) Notify.info(c, "Demo: test case only", "No bank or 1930 was contacted. In a real case, call your bank and 1930 now.")
+        else Notify.info(c, if (h.placed) "Bank confirmed a hold" else "Call your bank and 1930 now",
+            if (h.placed) "Ref ${h.ref}. Now call 1930." else "Open S.P.D > Evidence to share your report.")
         return saved
     }
 
     /** What the app keeps about the last case, shown on the evidence page. */
     data class Saved(
         val id: String, val reason: String, val held: Boolean, val holdRef: String, val holdNote: String,
-        val filed: Boolean, val reportRef: String, val reportNote: String, val packet: String
+        val filed: Boolean, val reportRef: String, val reportNote: String, val packet: String,
+        /** A test case from demo mode: nothing reached a bank or 1930. */
+        val demo: Boolean = false
     )
 }
 

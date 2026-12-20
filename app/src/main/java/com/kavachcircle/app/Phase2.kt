@@ -38,6 +38,15 @@ object Cases {
     /** One case per call or request: the same trigger twice does not file twice. */
     fun isNew(lastKey: String, key: String): Boolean = key.isNotEmpty() && key != lastKey
 
+    /**
+     * What guardians are told about the bank and 1930. A demo case says plainly that nothing real happened;
+     * a real one claims a hold or a filing only when a partner confirmed it, and otherwise asks them to call.
+     */
+    fun guardianLine(demo: Boolean, held: Boolean, holdRef: String, filed: Boolean, reportRef: String): String =
+        if (demo) "DEMO TEST only: no bank was contacted and no 1930 report was filed. In a real case, help them call their bank and 1930."
+        else (if (held) "Their bank confirmed a hold on the payment (ref $holdRef)." else "Help them call their bank now to stop the payment.") + " " +
+            (if (filed) "1930 confirmed the report (ref $reportRef)." else "Help them call 1930 now.")
+
     fun reasonText(reason: String): String = when (reason) {
         ALERT -> "Long call, payment app and bank OTP together (digital arrest pattern)"
         USER -> "Victim reported paying a scammer"
@@ -68,7 +77,7 @@ object DemoHold : HoldPartner {
     override fun hold(case: FraudCase): HoldResult {
         val what = if (case.amountPaise > 0 && case.payee.isNotEmpty()) "${Money.format(case.amountPaise)} to ${case.payee}"
             else "all outgoing UPI payments"
-        return HoldResult(HoldResult.Status.PLACED, "HOLD-${case.id}", "Hold on $what for $HOLD_HOURS h (demo)")
+        return HoldResult(HoldResult.Status.PLACED, "DEMO-HOLD-${case.id}", "TEST only, no bank contacted: would hold $what for $HOLD_HOURS h")
     }
 }
 
@@ -91,7 +100,7 @@ interface ReportPartner {
 object DemoReport : ReportPartner {
     override val name = "Demo 1930"
     override fun file(case: FraudCase, packet: String) =
-        ReportResult(true, "1930-${case.id}", "Report filed (demo)")
+        ReportResult(true, "DEMO-1930-${case.id}", "TEST only, nothing was filed with 1930")
 }
 
 object NoReport : ReportPartner {
@@ -106,7 +115,8 @@ object NoReport : ReportPartner {
  * phone, shared by WhatsApp or email, or sent to a partner API as it is.
  */
 object Report1930 {
-    fun packet(case: FraudCase, fmtTime: (Long) -> String): String = buildString {
+    fun packet(case: FraudCase, demo: Boolean = false, fmtTime: (Long) -> String): String = buildString {
+        if (demo) append("DEMO TEST CASE: NOT SENT TO 1930 OR ANY BANK\n")
         append("CYBER FRAUD REPORT (1930 / cybercrime.gov.in)\n")
         append("Case: ${case.id}\n")
         append("Category: Online financial fraud > UPI / digital arrest\n")

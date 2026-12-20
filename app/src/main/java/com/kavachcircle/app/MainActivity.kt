@@ -885,10 +885,11 @@ class MainActivity : AppCompatActivity() {
         })
         add(h)
         Prefs.lastCase(this)?.let { k ->
-            val cc = Ui.card(this, if (k.held) Ui.GREEN else Ui.AMBER)
-            cc.addView(Ui.text(this, "Case ${k.id}", 17f, Ui.INK, true))
-            cc.addView(Ui.text(this, "Bank: " + (if (k.held) "hold placed · ${k.holdRef}" else k.holdNote), 13f, if (k.held) Ui.GREEN else Ui.AMBER))
-            cc.addView(Ui.text(this, "1930: " + (if (k.filed) "filed · ${k.reportRef}" else k.reportNote), 13f, if (k.filed) Ui.GREEN else Ui.AMBER))
+            val real = !k.demo
+            val cc = Ui.card(this, if (real && k.held) Ui.GREEN else Ui.AMBER)
+            cc.addView(Ui.text(this, if (k.demo) "Demo case ${k.id} · test only" else "Case ${k.id}", 17f, Ui.INK, true))
+            cc.addView(Ui.text(this, "Bank: " + (if (real && k.held) "hold confirmed · ${k.holdRef}" else k.holdNote), 13f, if (real && k.held) Ui.GREEN else Ui.AMBER))
+            cc.addView(Ui.text(this, "1930: " + (if (real && k.filed) "report confirmed · ${k.reportRef}" else k.reportNote), 13f, if (real && k.filed) Ui.GREEN else Ui.AMBER))
             cc.addView(Ui.button(this, "Share 1930 report", Ui.CYAN, Ui.DARK) {
                 open(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain")
                     .putExtra(Intent.EXTRA_SUBJECT, "Cyber fraud report ${k.id}").putExtra(Intent.EXTRA_TEXT, k.packet + "\n" + EvidenceLog.report(this)), "Share report"))
@@ -1403,7 +1404,11 @@ class MainActivity : AppCompatActivity() {
                 val paise = Money.parse(amount.text.toString()) ?: 0L
                 // nosemgrep: spd-wall-clock-security-timer -- only makes the case key unique, not a timer
                 val k = Partners.escalate(this, Cases.USER, "USER-${System.currentTimeMillis()}", paise, payee.text.toString(), "")
-                toast(if (k?.held == true) "Hold requested · ${k.holdRef}. Now call 1930." else "Call your bank and 1930 now.")
+                toast(when {
+                    k?.demo == true -> "Demo only: nothing was sent. In a real case, call your bank and 1930."
+                    k?.held == true -> "Bank confirmed a hold · ${k.holdRef}. Now call 1930."
+                    else -> "Call your bank and 1930 now."
+                })
                 build(false)
                 open(Intent(Intent.ACTION_DIAL, Uri.parse("tel:1930")))
             }
